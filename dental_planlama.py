@@ -393,7 +393,7 @@ TRANSLATIONS = {
 
     # Əlavələr: dinamik/canvas yerlərdə istifadə olunur
     "Sağlam": {"en": "Healthy", "ru": "Здоровый", "tr": "Sağlıklı"},
-    "Çürük": {"en": "Decay", "ru": "Кариес", "tr": "Çürük"},
+    "Karies": {"en": "Decay", "ru": "Кариес", "tr": "Çürük"},
     "Çəkim": {"en": "Extraction", "ru": "Удаление", "tr": "Çekim"},
     "Kanal": {"en": "Root Canal", "ru": "Канал", "tr": "Kanal"},
     "Kompozit Dolğu": {"en": "Composite Filling", "ru": "Композитная пломба", "tr": "Kompozit Dolgu"},
@@ -458,7 +458,7 @@ TRANSLATIONS = {
     "📊 Ümumi Məlumat": {"en": "📊 General Info", "ru": "📊 Общая информация", "tr": "📊 Genel Bilgi"},
     "Toplam Pasient": {"en": "Total Patients", "ru": "Всего пациентов", "tr": "Toplam Hasta"},
     "Cinsiyəti Qeyd Olunmayan": {"en": "Gender Not Recorded", "ru": "Пол не указан", "tr": "Cinsiyeti Belirtilmemiş"},
-    "🦷 Çürük Analizi — Boşluq Yerləşməsi": {
+    "🦷 Karies Analizi — Boşluq Yerləşməsi": {
         "en": "🦷 Cavity Analysis — Surface Location",
         "ru": "🦷 Анализ кариеса — расположение по поверхности",
         "tr": "🦷 Çürük Analizi — Yüzey Konumu"},
@@ -473,11 +473,11 @@ TRANSLATIONS = {
     "Şəhər:": {"en": "City:", "ru": "Город:", "tr": "Şehir:"},
     "pasient": {"en": "patients", "ru": "пациентов", "tr": "hasta"},
     "Çəkim sayı": {"en": "Extraction count", "ru": "Количество удалений", "tr": "Çekim sayısı"},
-    "Çürük qeydi yoxdur.": {"en": "No cavities recorded.", "ru": "Нет данных о кариесе.", "tr": "Çürük kaydı yok."},
+    "Karies qeydi yoxdur.": {"en": "No cavities recorded.", "ru": "Нет данных о кариесе.", "tr": "Çürük kaydı yok."},
     "Çəkim qeydi yoxdur.": {"en": "No extractions recorded.", "ru": "Нет данных об удалении.", "tr": "Çekim kaydı yok."},
     "Şəhər məlumatı qeyd olunmayıb.": {
         "en": "No city information recorded.", "ru": "Информация о городе не указана.", "tr": "Şehir bilgisi girilmemiş."},
-    "Bu şəhər üçün çürük qeydi yoxdur.": {
+    "Bu şəhər üçün karies qeydi yoxdur.": {
         "en": "No cavity records for this city.", "ru": "Нет данных о кариесе для этого города.",
         "tr": "Bu şehir için çürük kaydı yok."},
     "Filtrlər": {"en": "Filters", "ru": "Фильтры", "tr": "Filtreler"},
@@ -547,12 +547,12 @@ TRANSLATIONS = {
     "Cinsiyyət": {"en": "Gender", "ru": "Пол", "tr": "Cinsiyet"},
     "Vaka Tarixi": {"en": "Case Date", "ru": "Дата случая", "tr": "Vaka Tarihi"},
     "Hesabat Tarixi": {"en": "Report Date", "ru": "Дата отчёта", "tr": "Rapor Tarihi"},
-    "Çürük Statistikası": {"en": "Caries Statistics", "ru": "Статистика кариеса",
+    "Karies Statistikası": {"en": "Caries Statistics", "ru": "Статистика кариеса",
                             "tr": "Çürük İstatistiği"},
     "Approksimal (M/D)": {"en": "Approximal (M/D)", "ru": "Апроксимальный (M/D)",
                            "tr": "Aproksimal (M/D)"},
     "Oklüzal (O)": {"en": "Occlusal (O)", "ru": "Окклюзионный (O)", "tr": "Oklüzal (O)"},
-    "* Yalnız İlkin Vəziyyətdə qeyd olunmuş çürük səthlərinə əsasən.": {
+    "* Yalnız İlkin Vəziyyətdə qeyd olunmuş karies səthlərinə əsasən.": {
         "en": "* Based only on caries surfaces recorded in the Initial Condition.",
         "ru": "* Только по поверхностям кариеса, отмеченным в Исходном состоянии.",
         "tr": "* Yalnızca İlk Durum'da işaretlenen çürük yüzeylerine göre."},
@@ -797,12 +797,17 @@ def _sb_http(method, path, body=None, token=None, extra_headers=None, timeout=No
     prev_timeout = socket.getdefaulttimeout()
     socket.setdefaulttimeout(timeout)
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl_baglam()) as resp:
-            raw = resp.read()
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as e:
-        msg = e.read().decode("utf-8", "ignore")
-        raise RuntimeError(f"HTTP {e.code}: {msg[:300]}")
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=ssl_baglam()) as resp:
+                    raw = resp.read()
+                    return json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt < 3:
+                    time.sleep(2 ** attempt)  # 1s, 2s, 4s
+                    continue
+                msg = e.read().decode("utf-8", "ignore")
+                raise RuntimeError(f"HTTP {e.code}: {msg[:300]}")
     except urllib.error.URLError as e:
         print(f"[DEBUG-BULUD] URLError raw: {type(e.reason).__name__}: {e.reason!r}".encode("ascii","replace").decode())
         raise RuntimeError(f"Bağlantı xətası: {e.reason}")
@@ -830,11 +835,16 @@ def _sb_http_raw(method, path, data=None, token=None, content_type=None, timeout
     prev_timeout = socket.getdefaulttimeout()
     socket.setdefaulttimeout(timeout)
     try:
-        with urllib.request.urlopen(req, timeout=timeout, context=ssl_baglam()) as resp:
-            return resp.read()
-    except urllib.error.HTTPError as e:
-        msg = e.read().decode("utf-8", "ignore")
-        raise RuntimeError(f"HTTP {e.code}: {msg[:300]}")
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout, context=ssl_baglam()) as resp:
+                    return resp.read()
+            except urllib.error.HTTPError as e:
+                if e.code == 429 and attempt < 3:
+                    time.sleep(2 ** attempt)  # 1s, 2s, 4s
+                    continue
+                msg = e.read().decode("utf-8", "ignore")
+                raise RuntimeError(f"HTTP {e.code}: {msg[:300]}")
     except urllib.error.URLError as e:
         raise RuntimeError(f"Bağlantı xətası: {e.reason}")
     except socket.timeout:
@@ -865,7 +875,7 @@ def sb_refresh(refresh_token):
 # bu mexanizm GitHub-a köçürülüb: hər yeni versiya GitHub Release olaraq
 # yükləndikdə (bax [[reference-bluex-github]] release axını) bu funksiya onu
 # avtomatik tapır, Supabase-dən asılılıq yoxdur.
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.4.1"
 GITHUB_REPO = "elikarayev8-lgtm/bluex-dental-planlama"
 
 def _ver_tuple(s):
@@ -1125,7 +1135,7 @@ def dis_adi(n): return f"{t(KADRAN[n//10])} {t(DIS_AD[n%10])}"
 
 TEDAVILER = [
     ("saglikli","Sağlam", None),
-    ("curuk",   "Çürük",    (150, 94,  44 )),   # kron üzerinde çürük lekeleri — yalnız İlkin Vəziyyət sekmesinde
+    ("curuk",   "Karies",    (150, 94,  44 )),   # kron üzerinde karies lekeleri — yalnız İlkin Vəziyyət sekmesinde
     ("cekim",   "Çəkim",    (220, 50,  50 )),
     ("kanal",   "Kanal",    (65,  105, 225)),
     ("dolgu",   "Kompozit Dolğu",    (0,   180, 120)),
@@ -1425,7 +1435,7 @@ _CLAUDE_TOOL = {
                                        "'anlasilmadi' = məna çıxarıla bilmədi"},
             "tab": {"type": "string", "enum": ["plan", "ilkin", "tedavi"],
                     "description": "niyyet='plan' olanda: 'plan'=ediləcək iş (defolt), "
-                                    "'ilkin'=hazırkı/ilkin vəziyyət (çürük/kök qalığı DAXİL), "
+                                    "'ilkin'=hazırkı/ilkin vəziyyət (karies/kök qalığı DAXİL), "
                                     "'tedavi'=artıq edilmiş iş (tarixçə)"},
             "dis_nolari": {"type": "array", "items": {"type": "integer"},
                            "description": "FDI diş nömrələri (11-18,21-28,31-38,41-48)"},
@@ -1767,7 +1777,7 @@ def dis_durum_str(durum):
     tac = durum.get("tac","saglikli")
     # eski veri: "curuk"/"dolgu" doğrudan tac olarak saklanmış olabilir
     if tac == "curuk":
-        parcalar.append(t("Çürük"))
+        parcalar.append(t("Karies"))
     elif tac == "dolgu":
         parcalar.append(t("Kompozit Dolğu"))
     elif tac != "saglikli":
@@ -1776,7 +1786,7 @@ def dis_durum_str(durum):
                 parcalar.append(t(lbl))
                 break
     if durum.get("dolgu") and tac != "dolgu": parcalar.append(t("Kompozit Dolğu") + "(" + "".join(durum["dolgu"]) + ")")
-    if durum.get("curuk") and tac != "curuk": parcalar.append(t("Çürük") + "(" + "".join(durum["curuk"]) + ")")
+    if durum.get("curuk") and tac != "curuk": parcalar.append(t("Karies") + "(" + "".join(durum["curuk"]) + ")")
     if durum.get("kron"): parcalar.append(t("Qapaq"))
     return " + ".join(parcalar) if parcalar else t("Sağlam")
 
@@ -1793,7 +1803,7 @@ def normalize_state(s):
         curuk = _norm_yuz(s.get("curuk", []))
         dolgu = _norm_yuz(s.get("dolgu", []))
         if tac == "saglikli": tac = None
-        if tac == "curuk":     # eski veri: çürük tac olarak kaydedilmişti — bağımsız bayrağa taşı
+        if tac == "curuk":     # eski veri: karies tac olarak kaydedilmişti — bağımsız bayrağa taşı
             tac = None
             if not curuk: curuk = list(YUZEYLER)
         if tac == "dolgu":     # eski veri: dolgu tüm dişi kaplayan tac idi — tüm yüzeylere taşı
@@ -2719,7 +2729,7 @@ def _m_build_map_pil(tedaviler, dis_tasi=False, secili=None, band_lbl="Diş Daş
     row2 = [(t("İmplant"), M_COLORS["implant"], cnt.get("implant", 0)),
             (t("Əksik"), (90, 98, 112), cnt.get("eksik", 0))]
     if ilkin:
-        row2 += [(t("Çürük"), M_COLORS["curuk"], cnt.get("curuk", 0)),
+        row2 += [(t("Karies"), M_COLORS["curuk"], cnt.get("curuk", 0)),
                  (t("Kök"), M_COLORS["kok"], cnt.get("kok", 0))]
     else:
         row2 += [(t("Gözləm"), M_COLORS["gozlem"], cnt.get("gozlem", 0))]
@@ -2861,7 +2871,7 @@ class ArchCanvas(tk.Canvas):
         self._ref = None
         self._surukle_sira = None   # sürükleme başladığı diş sırası (UST/ALT)
         self._surukle_disler = []   # sürükleme ile o an kapsanan dişler
-        self._surukle_zone = None   # basılan noktadaki yüzey (M/D/O/B/L/V) — dolgu/çürük için
+        self._surukle_zone = None   # basılan noktadaki yüzey (M/D/O/B/L/V) — dolgu/karies için
         self._hover_key = None      # (dis_no, yuzey) — üzerinde durulan bölge, hover vurgusu için
         self._lp_timer = None       # uzun-basma (0.5s) üçün planlanmış `after` id-si
         self._lp_dis = None         # uzun-basma gözlənilən diş nömrəsi
@@ -3489,18 +3499,18 @@ class DentalApp(ctk.CTk):
                        ("RAW (Canon/Nikon)", raw_desen or "*.cr2"),
                        ("Tüm","*.*")])
         if not dosya: return
-        import base64
         from datetime import datetime
         img = sekli_ac(dosya)
         if img is None:
             messagebox.showerror(t("Yükleme Hatası"), t("Şəkil açılmadı və ya dəstəklənməyən formatdır."))
             return
-        b64 = base64.b64encode(sekli_sixisdir(img)).decode()
+        sp, thumb_b64 = self._img_store_local(sekli_sixisdir(img), self.aktif_hid, "rontgen")
         h=self.hastalar[self.aktif_hid]
         h.setdefault("rontgenler",[]).append({
             "tarih":datetime.now().strftime("%d.%m.%Y %H:%M"),
             "dosya":os.path.splitext(os.path.basename(dosya))[0] + ".jpg",
-            "data":b64
+            "storage_path": sp,
+            "thumb_b64": thumb_b64,
         })
         veri_kaydet(self.hastalar)
         self._auto_bxd_backup(self.aktif_hid)
@@ -3641,6 +3651,18 @@ class DentalApp(ctk.CTk):
         tokens[0] = f"{tokens[0]}.{mevcud}"
         return " ".join(tokens)
 
+    def _onizleme_etiketi_qur(self, parent, img, max_w=300, max_h=220):
+        """Verilmiş PIL şəklini ratio qoruyaraq max_w×max_h daxilinə sığdırıb
+        `parent` üzərində tk.Label olaraq qaytarır (.pack/.place YENƏ ÇAĞIRILMALIDIR)
+        — "hansı şəkli yüklədiyimi görüm" önizləməsi üçün ortaq helper."""
+        im = img.convert("RGB").copy()
+        im.thumbnail((max_w, max_h), Image.LANCZOS)
+        photo = ImageTk.PhotoImage(im)
+        lbl = tk.Label(parent, image=photo, bg=TH["panel_soft"],
+                       borderwidth=0, highlightthickness=0)
+        lbl.image = photo
+        return lbl
+
     def _foto_ad_dialogu(self, mevcut_ad, basliq, on_kaydet):
         """Foto adlandırma dialoqu — giriş sahəsi '#' ilə başlayır (ya da mövcud
         adla doldurulur), space basılanda avtomatik yeni '#' əlavə edir (çox-dişli
@@ -3712,7 +3734,7 @@ class DentalApp(ctk.CTk):
         if img is None:
             messagebox.showerror(t("Yükleme Hatası"), t("Şəkil açılmadı və ya dəstəklənməyən formatdır."))
             return
-        b64 = base64.b64encode(sekli_sixisdir(img)).decode()
+        sp, thumb_b64 = self._img_store_local(sekli_sixisdir(img), self.aktif_hid, "foto")
         vaka = self.hastalar[self.aktif_hid]["vakalar"][self.aktif_vid]
         key  = {"plan": "fotolar_plan", "tedavi": "fotolar_tedavi",
                 "ilkin": "fotolar_ilkin"}[tab]
@@ -3722,7 +3744,8 @@ class DentalApp(ctk.CTk):
             vaka.setdefault(key, []).append({
                 "tarih": datetime.now().strftime("%d.%m.%Y %H:%M"),
                 "dosya": ad,
-                "data":  b64,
+                "storage_path": sp,
+                "thumb_b64": thumb_b64,
             })
             veri_kaydet(self.hastalar)
             self._foto_guncelle()
@@ -3912,9 +3935,19 @@ class DentalApp(ctk.CTk):
             try:
                 img = Image.open(BytesIO(self._img_bytes(ob))).convert("RGB")
             except Exception as exc:
-                from tkinter import messagebox
-                messagebox.showerror(t("Yükleme Hatası"), f"Şəkil açılmadı:\n{exc}")
-                return
+                # Tam ölçülü şəkil (hələ buluddan bərpa olunmamış köhnə giriş)
+                # əlçatan deyilsə, heç olmasa yerli kiçik önizləməni göstər —
+                # "açılmır" xətası əvəzinə bulanıq da olsa şəkil görünsün.
+                img = None
+                if ob.get("thumb_b64"):
+                    try:
+                        img = Image.open(BytesIO(base64.b64decode(ob["thumb_b64"]))).convert("RGB")
+                    except Exception:
+                        img = None
+                if img is None:
+                    from tkinter import messagebox
+                    messagebox.showerror(t("Yükleme Hatası"), f"Şəkil açılmadı:\n{exc}")
+                    return
             # Arxa fon: şəkli FW×FH-i tam örtəcək (cover) nisbətdə böyüdüb mərkəzdən
             # kəsir, sonra bulanıqlaşdırıb bir az tündləşdirir — zoom/pan-dan asılı
             # olmayan sabit arxa fondur (yalnız ön plan şəkli yaxınlaşdırılır/sürüklənir).
@@ -4097,7 +4130,23 @@ class DentalApp(ctk.CTk):
         key  = {"plan": "dis_tasi_temizligi_plan",
                 "tedavi": "dis_tasi_temizligi_tedavi",
                 "ilkin": "dis_tasi_temizligi_ilkin"}[tab]
-        vaka[key] = not vaka.get(key, False)
+        yeni = not vaka.get(key, False)
+        vaka[key] = yeni
+        if tab == "tedavi":
+            # digər tədavilər kimi (bax _uygula_tedavi) tedavi_tarixce-yə yazılmasa,
+            # Müalicə bölməsindəki siyahı/vaxt xətti bu əməliyyatı heç göstərmirdi
+            bugun = datetime.now().strftime("%d.%m.%Y")
+            tarixce = vaka.setdefault("tedavi_tarixce", [])
+            for i in range(len(tarixce) - 1, -1, -1):
+                if tarixce[i].get("kateqoriya") == "dis_tasi" and tarixce[i].get("tarix") == bugun:
+                    tarixce.pop(i)
+                    break
+            else:
+                if yeni:
+                    tarixce.append({"dis": "—", "tarix": bugun,
+                                     "aksiyon": t("Diş Daşı Təmizliyi"),
+                                     "kateqoriya": "dis_tasi"})
+            self._plan_guncelle1()
         veri_kaydet(self.hastalar)
         self._apply_dis_tasi_tab(tab)
 
@@ -4174,7 +4223,7 @@ class DentalApp(ctk.CTk):
             self._tikla2(n, zone)
 
     def _yuz_toggle(self, mevcut, alan, zone):
-        """Dolgu/Çürük: tek bir yüzeyi (M/D/O/B/L) açıp/kapatır. Oklüzal ovalin
+        """Dolgu/Karies: tek bir yüzeyi (M/D/O/B/L) açıp/kapatır. Oklüzal ovalin
         belirli bir bölgesine değil de diş gövdesine/numaraya tıklandıysa
         (zone=None) varsayılan olarak Oklüzal(O) yüzeyi kullanılır."""
         z = zone or "O"
@@ -4266,7 +4315,7 @@ class DentalApp(ctk.CTk):
         if mevcut.get("dolgu") and mevcut.get("dolgu") != eski.get("dolgu"):
             return t("Kompozit Dolğu") + " (" + "".join(mevcut["dolgu"]) + ")"
         if mevcut.get("curuk") and mevcut.get("curuk") != eski.get("curuk"):
-            return t("Çürük") + " (" + "".join(mevcut["curuk"]) + ")"
+            return t("Karies") + " (" + "".join(mevcut["curuk"]) + ")"
         return None
 
     def _tedavi_kateqoriya(self, tid):
@@ -4286,7 +4335,7 @@ class DentalApp(ctk.CTk):
         if durum.get("kanal"): parcalar.append(("kanal", t("Kanal")))
         tac = durum.get("tac", "saglikli")
         if tac == "curuk":
-            parcalar.append(("curuk", t("Çürük")))
+            parcalar.append(("curuk", t("Karies")))
         elif tac == "dolgu":
             parcalar.append(("dolgu", t("Kompozit Dolğu")))
         elif tac and tac != "saglikli":
@@ -4296,7 +4345,7 @@ class DentalApp(ctk.CTk):
         if durum.get("dolgu") and tac != "dolgu":
             parcalar.append(("dolgu", t("Kompozit Dolğu") + "(" + "".join(durum["dolgu"]) + ")"))
         if durum.get("curuk") and tac != "curuk":
-            parcalar.append(("curuk", t("Çürük") + "(" + "".join(durum["curuk"]) + ")"))
+            parcalar.append(("curuk", t("Karies") + "(" + "".join(durum["curuk"]) + ")"))
         if durum.get("kron"): parcalar.append(("kron", t("Qapaq")))
         if not parcalar:
             return []
@@ -4447,7 +4496,7 @@ class DentalApp(ctk.CTk):
 
     _TIMELINE_RENG = {
         "kanal": TH["accent"], "kron": TH["indigo"], "curuk": "#E0A020",
-        "dolgu": TH["ok"], "tac": "#C04FD6",
+        "dolgu": TH["ok"], "tac": "#C04FD6", "dis_tasi": "#a020f0",
     }
 
     def _timeline_guncelle(self):
@@ -4584,6 +4633,7 @@ class DentalApp(ctk.CTk):
         _img_cache.clear()
         self.aktif_hid = hid
         h = self.hastalar[hid]
+        self._migrate_patient_images_local(h, hid)
         vakalar = h.get("vakalar", {})
         if vid is None:
             vid = next(iter(vakalar), None)
@@ -4980,6 +5030,60 @@ class DentalApp(ctk.CTk):
                                          content_type=content_type, timeout=timeout or 60)
             raise
 
+    def _img_store_local(self, full_bytes, hid, kind):
+        """Hazır (sıxışdırılmış) şəkil baytını hastalar.json-a YAZMADAN birbaşa
+        yerli diskə (`%APPDATA%\\BlueX\\cache_img`) saxlayır və (storage_path,
+        thumb_b64) qaytarır. Bununla açılış/göstərmə HEÇ VAXT internetə/buluda
+        ehtiyac duymur, JSON-da isə yalnız kiçik önizləmə qalır (bax
+        [[dental-supabase-quota-full]] — bu, "rentgenlər açılmır" + proqramın
+        şəkil sayı artdıqca yavaşlaması problemlərinin köküdür)."""
+        path = f"{hid}/{kind}_{uuid.uuid4().hex[:12]}.jpg"
+        with open(_img_cache_path(path), "wb") as f:
+            f.write(full_bytes)
+        try:
+            img = Image.open(BytesIO(full_bytes)).convert("RGB")
+            if img.width > 300:
+                ratio = 300 / img.width
+                img = img.resize((300, max(1, int(img.height * ratio))), Image.LANCZOS)
+            tbuf = BytesIO()
+            img.save(tbuf, format="JPEG", quality=70)
+            thumb_b64 = base64.b64encode(tbuf.getvalue()).decode()
+        except Exception:
+            thumb_b64 = ""
+        return path, thumb_b64
+
+    def _migrate_patient_images_local(self, h, hid):
+        """Köhnə formatda (JSON-un içində tam ölçülü b64 `"data"`) qalmış
+        röntgen/foto girişlərini bir dəfəlik yerli fayla köçürür (storage_path +
+        kiçik thumb_b64) — şəbəkəyə/buluda ehtiyac YOXDUR, tamamilə yerli
+        əməliyyatdır. Artıq köçürülmüş girişlər toxunulmadan keçilir (sürətli),
+        ona görə hər hasta açılışında çağırmaq təhlükəsizdir."""
+        changed = False
+
+        def _mig(entry):
+            nonlocal changed
+            if not entry.get("data") or entry.get("storage_path"):
+                return
+            try:
+                raw = base64.b64decode(entry["data"])
+                sp, thumb_b64 = self._img_store_local(raw, hid, "rontgen")
+                entry.pop("data", None)
+                entry["storage_path"] = sp
+                entry["thumb_b64"] = thumb_b64
+                changed = True
+            except Exception as e:
+                print(f"[Yerli miqrasiya] {hid} üçün şəkil köçürülə bilmədi: {e}")
+
+        for r in h.get("rontgenler", []) or []:
+            _mig(r)
+        for vaka in (h.get("vakalar") or {}).values():
+            for key in ("fotolar_plan", "fotolar_tedavi", "fotolar_ilkin"):
+                for ph in vaka.get(key, []) or []:
+                    _mig(ph)
+        if changed:
+            veri_kaydet(self.hastalar)
+        return changed
+
     def _img_bytes(self, entry):
         """Röntgen/foto girişindən xam şəkil baytını qaytarır — köhnə format
         (`"data"`: b64) birbaşa decode olunur; yeni format (`"storage_path"`)
@@ -5003,58 +5107,46 @@ class DentalApp(ctk.CTk):
         return raw
 
     def _auto_migrate_images(self, h, hid):
-        """Hələ köhnə formatda (`"data"`: xam b64) olan röntgen/foto girişlərini
-        buluda göndərməzdən ƏVVƏL sıxıb Supabase Storage-ə yükləyir və girişi
-        yerində (`"storage_path"`+`"thumb_b64"`) formatına çevirir — bulud 500MB
-        kvotasının yenidən dolmasının qarşısını alır (bax [[dental-supabase-quota-full]]).
-        Bulud girişi yoxdursa (uid yoxdur) heç nə etmir."""
+        """Buluda göndərməzdən ƏVVƏL çağırılır. ƏVVƏLCƏ köhnə-format (`"data"`)
+        girişləri YERLİ fayla köçürür (`_migrate_patient_images_local` —
+        şəbəkə lazım deyil, bax orada). SONRA (yalnız bulud girişi varsa) hər
+        yerli şəkli Supabase Storage-a YALNIZ YEDƏK kimi yükləməyə çalışır —
+        bu, əsl mənbəni (yerli fayl) SİLMİR/DƏYİŞMİR, ona görə yükləmə uğursuz
+        olsa (kvota/şəbəkə) belə göstərmə/açma TƏSİRLƏNMİR (bax
+        [[dental-supabase-quota-full]])."""
+        self._migrate_patient_images_local(h, hid)
         uid = AYARLAR.get("sb_user_id")
         if not uid:
             return
         changed = False
 
-        def _mig_one(entry, kind):
+        def _backup_one(entry):
             nonlocal changed
-            if not entry.get("data"):
+            sp = entry.get("storage_path")
+            if not sp or entry.get("cloud_yedek"):
                 return
             try:
-                raw = base64.b64decode(entry["data"])
-                img = Image.open(BytesIO(raw))
-                if img.mode not in ("RGB", "L"):
-                    img = img.convert("RGB")
-                full_img = img
-                if kind == "foto" and full_img.width > 2000:
-                    ratio = 2000 / full_img.width
-                    full_img = full_img.resize((2000, int(full_img.height * ratio)), Image.LANCZOS)
-                buf = BytesIO()
-                full_img.save(buf, format="JPEG", quality=95 if kind == "rontgen" else 85)
-                full_bytes = buf.getvalue()
-
-                thumb_img = img
-                if thumb_img.width > 300:
-                    ratio = 300 / thumb_img.width
-                    thumb_img = thumb_img.resize((300, int(thumb_img.height * ratio)), Image.LANCZOS)
-                tbuf = BytesIO()
-                thumb_img.save(tbuf, format="JPEG", quality=70)
-                thumb_bytes = tbuf.getvalue()
-
-                fname = f"{kind}_{uuid.uuid4().hex[:12]}.jpg"
-                path = f"{uid}/{hid}/{fname}"
-                self._cloud_authed_request_raw("POST", f"/storage/v1/object/patient-images/{path}",
-                                                 data=full_bytes, content_type="image/jpeg")
-                entry.pop("data", None)
-                entry["storage_path"] = path
-                entry["thumb_b64"] = base64.b64encode(thumb_bytes).decode()
+                cache_path = _img_cache_path(sp)
+                if not os.path.exists(cache_path):
+                    return
+                with open(cache_path, "rb") as f:
+                    raw = f.read()
+                # RLS siyasəti obyekt yolunun `uid/...` ilə başlamasını tələb edir
+                # (köhnə miqrasiyadakı konvensiya) — yerli `storage_path`-ın özü
+                # bundan asılı deyil, yalnız bulud təyinat yolu üçün əlavə olunur.
+                self._cloud_authed_request_raw("POST", f"/storage/v1/object/patient-images/{uid}/{sp}",
+                                                 data=raw, content_type="image/jpeg")
+                entry["cloud_yedek"] = True
                 changed = True
             except Exception as e:
-                print(f"[Miqrasiya] şəkil köçürülə bilmədi ({hid}): {e}")
+                print(f"[Bulud yedək] {hid} şəkil yüklənmədi (önəmsiz, yerli nüsxə qorunur): {e}")
 
         for r in h.get("rontgenler", []) or []:
-            _mig_one(r, "rontgen")
+            _backup_one(r)
         for vaka in (h.get("vakalar") or {}).values():
             for key in ("fotolar_plan", "fotolar_tedavi", "fotolar_ilkin"):
                 for ph in vaka.get(key, []) or []:
-                    _mig_one(ph, "foto")
+                    _backup_one(ph)
         if changed:
             veri_kaydet(self.hastalar)
 
@@ -6501,7 +6593,7 @@ class DentalApp(ctk.CTk):
     # ── Pasient Export (qovluğa foto/rentgen, və ya tam PDF hesabat) ───────────
 
     def _pasient_curuk_statistika(self, vaka):
-        """İlkin Vəziyyətdə qeyd olunmuş çürük səthlərini Black sinifləşdirməsinə
+        """İlkin Vəziyyətdə qeyd olunmuş karies səthlərini Black sinifləşdirməsinə
         uyğun qruplaşdırır: Mesial+Distal (approksimal) bir statistika, Oklüzal
         ayrıca (bax SINIF_YUZEYLER — klinika-geneli Statistika bölməsindəki eyni
         qayda). Hər səth bir dəfə sayılır (bir dişdə həm M, həm D varsa — 2)."""
@@ -6569,7 +6661,7 @@ class DentalApp(ctk.CTk):
 
     def _pasient_export_pdf(self, hid):
         """Sağ tık → Export → PDF: pasientin diş xəritələri (İlkin/Plan/Müalicə),
-        çürük statistikası və bütün foto/rentgenlərini tək bir PDF hesabatında
+        karies statistikası və bütün foto/rentgenlərini tək bir PDF hesabatında
         toplayır (bax _pdf_hesabat_qur)."""
         import tkinter.filedialog as fd, tkinter.messagebox as mb
         h = self.hastalar.get(hid)
@@ -6617,7 +6709,7 @@ class DentalApp(ctk.CTk):
             sehifeler.append(img)
             return img, d
 
-        # ── Səhifə 1: pasient məlumatı + çürük statistikası ──
+        # ── Səhifə 1: pasient məlumatı + karies statistikası ──
         img, d = _yeni_sehife()
         y = PAD
         d.text((PAD, y), "Digipex — " + t("Pasient Hesabatı"), font=f_basliq, fill=NAVY)
@@ -6643,14 +6735,14 @@ class DentalApp(ctk.CTk):
 
         d.line((PAD, y, PW - PAD, y), fill=XETT, width=2)
         y += 36
-        d.text((PAD, y), t("Çürük Statistikası"), font=f_alt, fill=NAVY)
+        d.text((PAD, y), t("Karies Statistikası"), font=f_alt, fill=NAVY)
         y += 44
         md, o = self._pasient_curuk_statistika(vaka)
         d.text((PAD, y), f"{t('Approksimal (M/D)')}: {md}", font=f_metin, fill=NAVY)
         y += 32
         d.text((PAD, y), f"{t('Oklüzal (O)')}: {o}", font=f_metin, fill=NAVY)
         y += 32
-        d.text((PAD, y), t("* Yalnız İlkin Vəziyyətdə qeyd olunmuş çürük səthlərinə əsasən."),
+        d.text((PAD, y), t("* Yalnız İlkin Vəziyyətdə qeyd olunmuş karies səthlərinə əsasən."),
                font=f_kicik, fill=BOZ)
 
         # ── Diş xəritələri: İlkin / Plan / Müalicə — hər biri öz səhifəsində ──
@@ -6770,7 +6862,7 @@ class DentalApp(ctk.CTk):
         patient_city   = Counter()
         dahil_cins     = Counter()   # hesablamaya daxil olan pasientlərin cins bölgüsü
         dahil_pasient  = 0
-        zaman_serisi   = Counter()   # {vaka tarixi: seçili sinifə uyğun çürük sayı} — zaman qrafiki üçün
+        zaman_serisi   = Counter()   # {vaka tarixi: seçili sinifə uyğun karies sayı} — zaman qrafiki üçün
 
         sinif_yuzeyler = None   # None => bütün boşluq növləri
         if sinif_filtrler:
@@ -7000,15 +7092,15 @@ class DentalApp(ctk.CTk):
                              font=ctk.CTkFont(size=12, weight="bold"),
                              text_color=TH["txt_faint"]).pack(anchor="w", padx=16, pady=(0, 12))
 
-            # ── Çürük analizi (boşluq yerləşməsi, seçili sinifə görə) ──
-            _basliq(t("🦷 Çürük Analizi — Boşluq Yerləşməsi"))
+            # ── Karies analizi (boşluq yerləşməsi, seçili sinifə görə) ──
+            _basliq(t("🦷 Karies Analizi — Boşluq Yerləşməsi"))
             curuk_f = _kart()
             toplam_curuk = sum(stat["surf_all"].values())
             items = sorted(stat["surf_all"].items(), key=lambda x: -x[1])
             items = [(f"{_yuz_lbl(y)} — {round(100*v/toplam_curuk) if toplam_curuk else 0}%", v)
                      for y, v in items]
             img = _stat_bar_chart(items, STAT_RENG_CURUK, width=720)
-            _img_goster(curuk_f, img, t("Çürük qeydi yoxdur."))
+            _img_goster(curuk_f, img, t("Karies qeydi yoxdur."))
 
             # ── Zaman üzrə dinamika (yalnız tarix aralığı seçilibsə) ──
             if filt["tarix_bas"] is not None or filt["tarix_son"] is not None:
@@ -7073,7 +7165,7 @@ class DentalApp(ctk.CTk):
                     sh_items = sorted(cnt.items(), key=lambda x: -x[1])
                     sh_items = [(f"{_yuz_lbl(y)} — {round(100*v/toplam_sh)}%", v) for y, v in sh_items]
                     img2 = _stat_bar_chart(sh_items, STAT_RENG_CURUK, width=680, left_pad=210)
-                    _img_goster(chart_holder, img2, t("Bu şəhər üçün çürük qeydi yoxdur."), pad=(0, 0))
+                    _img_goster(chart_holder, img2, t("Bu şəhər üçün karies qeydi yoxdur."), pad=(0, 0))
 
                 ctk.CTkOptionMenu(sec_f, values=sheherler, variable=sheher_var,
                                   command=lambda _v: _sheher_render(),
@@ -7101,9 +7193,9 @@ class DentalApp(ctk.CTk):
                           (t("Qadın"), STAT_RENG_QADIN,
                            {_yuz_lbl(y): stat["surf_gender"]["qadin"].get(y, 0) for y in all_surf})]
                 img3 = _stat_grouped_chart(cats, series, width=720)
-                _img_goster(cins_f, img3, t("Çürük qeydi yoxdur."))
+                _img_goster(cins_f, img3, t("Karies qeydi yoxdur."))
             else:
-                _img_goster(cins_f, None, t("Çürük qeydi yoxdur."))
+                _img_goster(cins_f, None, t("Karies qeydi yoxdur."))
 
             ctk.CTkLabel(cins_f, text=t("Çəkim sayı"), font=ctk.CTkFont(size=12, weight="bold"),
                          text_color=TH["txt_sub"]).pack(anchor="w", padx=16, pady=(4, 0))
@@ -7201,9 +7293,15 @@ class DentalApp(ctk.CTk):
 
         fname = os.path.basename(filepath)
 
+        onizleme_img = None
+        try:
+            onizleme_img = sekli_ac(filepath)
+        except Exception:
+            onizleme_img = None
+
         dlg = ctk.CTkToplevel(self)
         dlg.title(t("Yeni Rentgen Aşkarlandı"))
-        dlg.geometry("480x230")
+        dlg.geometry("480x230" if onizleme_img is None else "480x440")
         dlg.resizable(False, False)
         dlg.attributes("-topmost", True)
         dlg.grab_set()
@@ -7216,6 +7314,9 @@ class DentalApp(ctk.CTk):
                      text=f"{fname}  ·  {ftime}",
                      font=ctk.CTkFont(size=11),
                      text_color="#666").pack()
+        if onizleme_img is not None:
+            # İstifadəçi əlavə etməzdən əvvəl hansı şəkli yüklədiyini görsün.
+            self._onizleme_etiketi_qur(dlg, onizleme_img, 300, 200).pack(pady=(10, 0))
         ctk.CTkLabel(dlg,
                      text=f"Eklenecek:  {hasta_ad}  —  {vaka_ad}",
                      font=ctk.CTkFont(size=13, weight="bold"),
@@ -7258,14 +7359,17 @@ class DentalApp(ctk.CTk):
     def _xray_ekle_from_file(self, filepath: str, hid: str):
         """Encode the .bmp, append to patient rontgenler, refresh UI, push to VR."""
         try:
-            with open(filepath, "rb") as f:
-                b64 = base64.b64encode(f.read()).decode()
+            img = sekli_ac(filepath)
+            if img is None:
+                raise RuntimeError("Şəkil açılmadı")
+            sp, thumb_b64 = self._img_store_local(sekli_sixisdir(img), hid, "rontgen")
             timestamp = datetime.now().strftime("%d.%m.%Y %H:%M")
             h = self.hastalar[hid]
             h.setdefault("rontgenler", []).append({
                 "tarih": timestamp,
                 "dosya": os.path.basename(filepath),
-                "data":  b64,
+                "storage_path": sp,
+                "thumb_b64": thumb_b64,
             })
             veri_kaydet(self.hastalar)
             self._auto_bxd_backup(hid)

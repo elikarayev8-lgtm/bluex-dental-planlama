@@ -1,0 +1,3 @@
+insert into public.app_surumler (surum, indirme_url, notlar) values
+('1.2.10', 'https://github.com/elikarayev8-lgtm/bluex-dental-planlama/releases/download/v1.2.10/BlueXDental_Setup.exe',
+ 'Müalicə tabında tarixçə düzəlişi: eyni dişdəki çox-üzlü/çox-düymə dəyişiklikləri "Seçili Diş" paneldə artıq ayrı-ayrı qeyd kimi görünmür, TEK yenilənən qeyd kimi birləşir. Bütün müalicə düymələri (çürük, kanal, çəkim, qapaq, implant və s.) artıq eyni düyməyə təkrar klikləməklə geri alına bilir, geri alındıqda qeyd avtomatik silinir, və geri-al üçün təsdiq sorğusu soruşulur. Əvvəlki bütün yeniliklər daxildir.');
