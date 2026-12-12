@@ -6,7 +6,7 @@ a = Analysis(
     ['dental_planlama.py'],
     pathex=[],
     binaries=[],
-    datas=[('app.ico', '.'), ('avatar_robot.png', '.')],
+    datas=[('app.ico', '.'), ('avatar_robot.png', '.'), ('cbct_viewer.html', '.'), ('cbct_libs', 'cbct_libs')],
     hiddenimports=[
         'customtkinter',
         'PIL',

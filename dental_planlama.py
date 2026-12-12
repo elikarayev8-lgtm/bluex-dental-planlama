@@ -59,6 +59,12 @@ TH = {
     "status_progress": "#2F7FF2",
     "status_waiting":  "#D4A017",
     "status_done":     "#1BB281",
+    # ── sol rail-in rəngli dairəvi ikon-nişanları (hər bənd öz rəngi) ──
+    "rail_badge_pasientler": "#2F7FF2",
+    "rail_badge_cbct":       "#2DD4EC",
+    "rail_badge_ai":         "#6366F1",
+    "rail_badge_zibil":      "#EF5A6F",
+    "rail_badge_neutral":    "#64748B",
 }
 
 def tint(hex_color, f=0.86):
@@ -138,6 +144,7 @@ def _start_xray_http_server():
 # uygulama simgesi (exe'de PyInstaller datas ile gelir, dev'de script dizininde)
 ICON_FILE = os.path.join(getattr(sys, "_MEIPASS", SCRIPT_DIR), "app.ico")
 AVATAR_FILE = os.path.join(getattr(sys, "_MEIPASS", SCRIPT_DIR), "avatar_robot.png")
+CBCT_VIEWER_FILE = os.path.join(getattr(sys, "_MEIPASS", SCRIPT_DIR), "cbct_viewer.html")
 
 # ── Ayarlar (bilgisayara özel — röntgen klasörü vb.) ─────────────────────────
 AYAR_FILE = os.path.join(os.path.dirname(DATA_FILE), "ayarlar.json")
@@ -919,7 +926,7 @@ def friendly_cloud_err(e):
 # bu mexanizm GitHub-a köçürülüb: hər yeni versiya GitHub Release olaraq
 # yükləndikdə (bax [[reference-bluex-github]] release axını) bu funksiya onu
 # avtomatik tapır, Supabase-dən asılılıq yoxdur.
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 GITHUB_REPO = "elikarayev8-lgtm/bluex-dental-planlama"
 
 def _ver_tuple(s):
@@ -3361,19 +3368,18 @@ class DentalApp(ctk.CTk):
         rail.grid(row=0,column=0,sticky="nsew"); rail.grid_propagate(False)
         rail_xett = ctk.CTkFrame(rail,width=1,fg_color=TH["rail_border"],corner_radius=0)
         rail_xett.place(relx=1.0,rely=0,relheight=1.0,anchor="ne")
-        rail.grid_rowconfigure(6,weight=1); rail.grid_columnconfigure(0,weight=1)
+        rail.grid_rowconfigure(5,weight=1); rail.grid_columnconfigure(0,weight=1)
 
         self._rail_btnler = {}
-        for i,(pid,ikon,etiket) in enumerate([
-            ("pasientler",  "🧑", t("Pasiyentlər")),
-            ("mualiceler",  "🦷", t("Müalicələr")),
-            ("rentgen",     "🩻", t("Rentgen")),
-            ("ai",          "💬", t("AI")),
-            ("zibil",       "🗑", t("Zibil")),
+        for i,(pid,etiket) in enumerate([
+            ("pasientler",  t("Pasiyentlər")),
+            ("cbct",        t("CBCT")),
+            ("ai",          t("AI")),
+            ("zibil",       t("Zibil")),
         ]):
-            self._rail_dugmesi_yarat(rail,i,ikon,etiket,pid)
-        self._rail_dugmesi_yarat(rail,7,"❓",t("Kömək"),"komek")
-        self._rail_dugmesi_yarat(rail,8,"⚙",t("Ayarlar"),"ayarlar")
+            self._rail_dugmesi_yarat(rail,i,etiket,pid)
+        self._rail_dugmesi_yarat(rail,6,t("Kömək"),"komek")
+        self._rail_dugmesi_yarat(rail,7,t("Ayarlar"),"ayarlar")
 
         self.pages_qab = ctk.CTkFrame(alt,fg_color=TH["bg"],corner_radius=0)
         self.pages_qab.grid(row=0,column=1,sticky="nsew")
@@ -3382,22 +3388,86 @@ class DentalApp(ctk.CTk):
         self._aktif_sehife = None
 
         self._sehife_qur_pasientler()
-        for pid,basliq in [("mualiceler",t("Müalicələr — tezliklə")),
-                           ("rentgen",t("Rentgen — tezliklə")),
-                           ("ai",t("AI köməkçi — tezliklə")),
+        self._sehife_qur_cbct()
+        for pid,basliq in [("ai",t("AI köməkçi — tezliklə")),
                            ("zibil",t("Zibil qutusu — tezliklə"))]:
             self._sehife_qur_placeholder(pid,basliq)
 
         self._sehife_goster("pasientler")
 
-    def _rail_dugmesi_yarat(self,parent,row,ikon,etiket,pid):
-        """Sol ikon-rail-də bir bənd: ikon+kiçik yazı, seçili olanda mavi
-        mətn+sol xətt (_sehife_goster bunu yeniləyir)."""
+    def _rail_ikon_sekli(self,pid,size=42):
+        """Hər rail bəndi üçün rəngli dairəvi "nişan" ikonu PIL ilə çəkilir
+        (emoji yerinə) — belə ki, rənglər dəqiq idarə oluna bilsin (bəzi
+        emoji-lər Pillow-da ağ-qara/kontursuz çıxır) və ikon böyük/kəskin
+        qalsın. 4x böyük çəkilib LANCZOS ilə kiçildilir (hamar kənar üçün)."""
+        reng_acari = {
+            "pasientler": "rail_badge_pasientler",
+            "cbct":       "rail_badge_cbct",
+            "ai":         "rail_badge_ai",
+            "zibil":      "rail_badge_zibil",
+        }.get(pid,"rail_badge_neutral")
+        reng = _hex_to_rgb(TH[reng_acari]) + (255,)
+        beyaz = (255,255,255,255)
+        S = size*4
+        img = Image.new("RGBA",(S,S),(0,0,0,0))
+        d = ImageDraw.Draw(img)
+        d.ellipse((0,0,S-1,S-1),fill=reng)
+        cx = cy = S/2
+        if pid == "pasientler":
+            # Klassik "şəxs" piktoqramı: dairə (baş) + yarım dairə (bədən)
+            r_bas = S*0.165
+            bas_cy = cy - S*0.155
+            d.ellipse((cx-r_bas,bas_cy-r_bas,cx+r_bas,bas_cy+r_bas),fill=beyaz)
+            r_beden = S*0.27
+            beden_cy = cy + S*0.20
+            d.pieslice((cx-r_beden,beden_cy-r_beden,cx+r_beden,beden_cy+r_beden),180,360,fill=beyaz)
+        elif pid == "cbct":
+            # Skan halqası: xarici dairə konturu + mərkəzi nöqtə
+            w = max(1,int(S*0.05))
+            d.ellipse((cx-S*0.23,cy-S*0.23,cx+S*0.23,cy+S*0.23),outline=beyaz,width=w)
+            d.ellipse((cx-S*0.08,cy-S*0.08,cx+S*0.08,cy+S*0.08),fill=beyaz)
+        elif pid == "ai":
+            # Söhbət qabarcığı (quyruqlu dəyirmi düzbucaqlı)
+            d.rounded_rectangle((cx-S*0.27,cy-S*0.21,cx+S*0.27,cy+S*0.12),
+                                 radius=S*0.12,fill=beyaz)
+            d.polygon([(cx-S*0.12,cy+S*0.10),(cx+S*0.0,cy+S*0.10),(cx-S*0.09,cy+S*0.25)],fill=beyaz)
+        elif pid == "zibil":
+            # Zibil qutusu: qapaq + tutacaq + gövdə
+            d.rectangle((cx-S*0.20,cy-S*0.07,cx+S*0.20,cy+S*0.24),fill=beyaz)
+            d.rectangle((cx-S*0.25,cy-S*0.16,cx+S*0.25,cy-S*0.07),fill=beyaz)
+            d.rectangle((cx-S*0.07,cy-S*0.22,cx+S*0.07,cy-S*0.16),fill=beyaz)
+            for lx in (-S*0.09,0,S*0.09):
+                d.line((cx+lx,cy-S*0.0,cx+lx,cy+S*0.19),fill=reng,width=max(1,int(S*0.025)))
+        elif pid == "komek":
+            try:
+                f = ImageFont.truetype("arialbd.ttf",int(S*0.46))
+            except Exception:
+                f = ImageFont.load_default()
+            bb = d.textbbox((0,0),"?",font=f)
+            d.text((cx-(bb[2]-bb[0])/2-bb[0],cy-(bb[3]-bb[1])/2-bb[1]),"?",font=f,fill=beyaz)
+        elif pid == "ayarlar":
+            # Sadə dişli: mərkəzi dairə + ətrafında kiçik "dişlər"
+            d.ellipse((cx-S*0.17,cy-S*0.17,cx+S*0.17,cy+S*0.17),outline=beyaz,width=max(1,int(S*0.055)))
+            import math as _m
+            for ang in range(0,360,45):
+                rad = _m.radians(ang)
+                x1,y1 = cx+_m.cos(rad)*S*0.19, cy+_m.sin(rad)*S*0.19
+                x2,y2 = cx+_m.cos(rad)*S*0.28, cy+_m.sin(rad)*S*0.28
+                d.line((x1,y1,x2,y2),fill=beyaz,width=max(2,int(S*0.055)))
+        img = img.resize((size,size),Image.LANCZOS)
+        return ctk.CTkImage(light_image=img,dark_image=img,size=(size,size))
+
+    def _rail_dugmesi_yarat(self,parent,row,etiket,pid):
+        """Sol ikon-rail-də bir bənd: rəngli dairəvi ikon-nişan (üstdə) +
+        kiçik yazı (altda), seçili olanda mavi mətn+sol xətt (_sehife_goster
+        bunu yeniləyir)."""
         f = ctk.CTkFrame(parent,fg_color="transparent",corner_radius=0)
-        f.grid(row=row,column=0,sticky="ew",pady=1)
+        f.grid(row=row,column=0,sticky="ew",pady=3)
         bar = ctk.CTkFrame(f,width=3,fg_color="transparent",corner_radius=0)
         bar.place(relx=0,rely=0,relheight=1.0,anchor="nw")
-        btn = ctk.CTkButton(f,text=f"{ikon}\n{etiket}",width=72,height=56,corner_radius=0,
+        sekil = self._rail_ikon_sekli(pid)
+        btn = ctk.CTkButton(f,text=etiket,image=sekil,compound="top",
+                      width=72,height=72,corner_radius=0,
                       fg_color="transparent",hover_color=TH["accent_soft"],
                       text_color=TH["rail_icon"],font=ctk.CTkFont(size=10),
                       command=lambda p=pid:self._rail_tiklandi(p))
@@ -3443,6 +3513,88 @@ class DentalApp(ctk.CTk):
         ctk.CTkLabel(sehife,text=metin,font=ctk.CTkFont(size=15),
                      text_color=TH["txt_sub"]).place(relx=0.5,rely=0.4,anchor="center")
         self.pages[pid] = sehife
+
+    def _sehife_qur_cbct(self):
+        """"CBCT" səhifəsi — solda pasient siyahısı, sağda CBCT görüntüləyicini
+        (cbct_viewer.html) sistem brauzerində açan düymə. Hələlik pasient seçimi
+        görüntüləyiciyə heç nə ötürmür, sadəcə vizual yer tutur — görüntüləyici
+        özü fayl sürükləyib-ataraq açılır."""
+        sehife = ctk.CTkFrame(self.pages_qab,fg_color=TH["bg"],corner_radius=0)
+        sehife.grid(row=0,column=0,sticky="nsew")
+        sehife.grid_columnconfigure(1,weight=1); sehife.grid_rowconfigure(0,weight=1)
+        self.pages["cbct"] = sehife
+
+        # ── Sol: pasient siyahısı ──
+        sol = ctk.CTkFrame(sehife,fg_color=TH["bg"],width=260,corner_radius=0)
+        sol.grid(row=0,column=0,sticky="ns"); sol.grid_propagate(False)
+        sol.grid_columnconfigure(0,weight=1); sol.grid_rowconfigure(2,weight=1)
+
+        ctk.CTkLabel(sol,text=t("🩻  C B C T"),font=ctk.CTkFont(size=16,weight="bold"),
+                     text_color=TH["txt"]).grid(row=0,column=0,padx=16,pady=(16,8),sticky="w")
+
+        self.cbct_arama_var = tk.StringVar()
+        self.cbct_arama_var.trace_add("write",lambda *_:self._cbct_pasient_siyahi_doldur())
+        ctk.CTkEntry(sol,textvariable=self.cbct_arama_var,
+                     placeholder_text=t("🔍 Hasta axtar…"),height=32,corner_radius=8,
+                     border_color=TH["accent_soft"],fg_color=TH["panel"],
+                     text_color=TH["txt"]).grid(row=1,column=0,padx=16,pady=(0,8),sticky="ew")
+
+        self.cbct_scroll = ctk.CTkScrollableFrame(sol,fg_color="transparent")
+        self.cbct_scroll.grid(row=2,column=0,padx=12,pady=4,sticky="nsew")
+
+        # ── Sağ: CBCT görüntüləyicini açan panel ──
+        sag = ctk.CTkFrame(sehife,fg_color=TH["bg"],corner_radius=0)
+        sag.grid(row=0,column=1,sticky="nsew")
+        sag.grid_columnconfigure(0,weight=1); sag.grid_rowconfigure(0,weight=1)
+
+        panel = ctk.CTkFrame(sag,fg_color="transparent")
+        panel.grid(row=0,column=0)
+        ctk.CTkLabel(panel,text="🧊",font=ctk.CTkFont(size=48)).pack(pady=(0,10))
+        ctk.CTkLabel(panel,text=t("Soldan pasient seçin (hələlik yalnız siyahı üçün)."),
+                     font=ctk.CTkFont(size=13),text_color=TH["txt_sub"]).pack(pady=(0,16))
+        ctk.CTkButton(panel,text=t("🩻  CBCT Görüntüləyicini Aç"),height=40,corner_radius=10,
+                      fg_color=TH["accent"],hover_color=TH["accent_hover"],
+                      font=ctk.CTkFont(size=13,weight="bold"),
+                      command=self._cbct_viewer_ac).pack()
+
+        self.cbct_aktif_hid = None
+        self._cbct_pasient_siyahi_doldur()
+
+    def _cbct_viewer_ac(self):
+        """CBCT görüntüləyicini (cbct_viewer.html) sistem brauzerində açır."""
+        import webbrowser
+        webbrowser.open("file:///" + CBCT_VIEWER_FILE.replace("\\","/"))
+
+    def _cbct_pasient_siyahi_doldur(self):
+        for w in self.cbct_scroll.winfo_children(): w.destroy()
+        q = self.cbct_arama_var.get().strip().casefold() if hasattr(self,"cbct_arama_var") else ""
+        for hid,h in self.hastalar.items():
+            if q and q not in h.get("ad","").casefold():
+                continue
+            self._cbct_render_hasta(hid,h)
+
+    def _cbct_render_hasta(self,hid,h):
+        ad = h.get("ad","İsimsiz")
+        aktif = (hid == self.cbct_aktif_hid)
+        satir = ctk.CTkFrame(self.cbct_scroll,corner_radius=10,
+                              fg_color=TH["accent"] if aktif else TH["sidebar_row"],
+                              cursor="hand2")
+        satir.pack(fill="x",padx=4,pady=(3,0))
+        inits = "".join([x[0] for x in ad.split()[:2]]).upper()
+        l1 = ctk.CTkLabel(satir,text=inits,width=28,height=28,corner_radius=14,
+                            fg_color="white" if aktif else TH["accent"],
+                            font=ctk.CTkFont(size=10,weight="bold"),
+                            text_color=TH["accent"] if aktif else "white")
+        l1.pack(side="left",padx=(8,6),pady=6)
+        l2 = ctk.CTkLabel(satir,text=ad,font=ctk.CTkFont(size=12,weight="bold"),
+                            text_color="white" if aktif else TH["txt"])
+        l2.pack(side="left")
+        for w in (satir,l1,l2):
+            w.bind("<Button-1>",lambda e,hid=hid:self._cbct_pasient_sec(hid))
+
+    def _cbct_pasient_sec(self,hid):
+        self.cbct_aktif_hid = hid
+        self._cbct_pasient_siyahi_doldur()
 
     def _sehife_qur_pasientler(self):
         """"Pasiyentlər" səhifəsi — 3 addımlı "drill-down" naviqasiya, hər
