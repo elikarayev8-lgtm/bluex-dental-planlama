@@ -20,11 +20,16 @@ except ImportError:
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
-# ── BlueX Futuristic Theme (tünd/dark) ────────────────────────────────────────
+# ── Digipex Açıq (Light) Tema ────────────────────────────────────────────────
+# Bütün rəng/ölçülər BURADA mərkəzləşdirilib (Medit Link tərzi UI yenilənməsi,
+# 2026-12). Çağırış yerləri hər yerdə TH["acar"] kimi oxuyur — tünd tema
+# əlavə etmək istəsək, gələcəkdə TH_DARK dict-i əlavə edib
+# `TH = TH_DARK if qaranlik else TH_LIGHT` etmək kifayətdir.
 TH = {
     "bg":           "#0E1420",   # tünd göy-qara uygulama zemini
     "panel":        "#1A2233",   # slate kartlar
     "panel_soft":   "#161D2B",   # bir az daha tünd slate kart
+    "border":       "#3B5E8F",   # kart/sərhəd rəngi
     "sidebar":      "#081527",   # koyu lacivert kenar çubuğu
     "sidebar_row":  "#102640",   # pasif hasta satırı
     "sidebar_sub":  "#0C1E36",   # vaka akordeon zemini
@@ -42,6 +47,18 @@ TH = {
     "danger_bg":    "#3A1F24",   # tünd fonda "Sil" düyməsi
     "danger_text":  "#FF8A8A",
     "danger_hover": "#4A262C",
+    # ── sol ikon-rail + üst başlıq zolağı (Medit Link tərzi naviqasiya) ──
+    "rail_bg":          "#081527",
+    "rail_border":      "#3B5E8F",
+    "rail_icon":        "#8FA3C2",
+    "rail_icon_active": "#2F7FF2",
+    "rail_active_bar":  "#2F7FF2",
+    "header_bg":        "#1A2233",
+    # ── Müalicələr səhifəsi status çipləri (saf görünüş, data-ya yazılmır) ──
+    "status_plan":     "#6366F1",
+    "status_progress": "#2F7FF2",
+    "status_waiting":  "#D4A017",
+    "status_done":     "#1BB281",
 }
 
 def tint(hex_color, f=0.86):
@@ -733,13 +750,19 @@ def sekli_sixisdir(img, max_boyut=1600, keyfiyyet=82):
     return buf.getvalue()
 
 # ── BULUD SENKRONİZASYONU (Supabase) ─────────────────────────────────────────
-# Bu iki değer klinik geneli tek Supabase projesine aittir (hasta-verisi
-# tarayıcıya/koda gömülmez — yalnız "hangi sunucu" bilgisi). Kurulum
-# tamamlanınca buraya yazılır ve exe yeniden derlenir. Boş kaldığı sürece
-# bulut özellikleri UI'da "yapılandırılmadı" olarak görünür, uygulama
-# tamamen çevrimdışı çalışmaya devam eder.
-SUPABASE_URL = "https://rletrqsnajhfpfnduwxo.supabase.co"
-SUPABASE_ANON_KEY = "sb_publishable_1BgT7dDC8eYUQrRizR9vpw_v13OSKxB"
+# Bu iki dəyər digipexdental.com saytı ilə ORTAQ Supabase layihəsinə aiddir
+# (eyni "profiles" cədvəli, eyni auth.users — saytda qeydiyyatdan keçən həkim
+# bu proqrama da həmin hesabla daxil olur). Boş qaldığı müddətcə bulud
+# özəllikləri UI-da "yapılandırılmadı" görünür, proqram tam oflayn işləməyə
+# davam edir.
+SUPABASE_URL = "https://zobfsmctbsmbdkdvdgqn.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_W6GKB_G5-nHbueZJzJdRAw_7LemTQLW"
+
+# Hələlik həkim giriş qapısı MÜVƏQQƏTİ söndürülüb (digipexdental.com-da hələ
+# təsdiqlənmiş hesab yoxdur) — proqram açılanda şifrə soruşulmur, birbaşa
+# daxil olur. Hesablar hazır olanda bunu True et (_digipex_giris_qapisi
+# bunu yoxlayır, sətir ~3024).
+DIGIPEX_GIRIS_MECBURI = False
 
 def cloud_configured():
     return bool(SUPABASE_URL and SUPABASE_ANON_KEY)
@@ -858,9 +881,6 @@ def _img_cache_path(storage_path):
     os.makedirs(_IMG_CACHE_DIR, exist_ok=True)
     return os.path.join(_IMG_CACHE_DIR, storage_path.replace("/", "_"))
 
-def sb_signup(email, password):
-    return _sb_http("POST", "/auth/v1/signup", {"email": email, "password": password})
-
 def sb_login(email, password):
     return _sb_http("POST", "/auth/v1/token?grant_type=password",
                      {"email": email, "password": password})
@@ -869,13 +889,37 @@ def sb_refresh(refresh_token):
     return _sb_http("POST", "/auth/v1/token?grant_type=refresh_token",
                      {"refresh_token": refresh_token})
 
+def sb_profile(token, user_id):
+    """digipexdental.com saytı ilə ortaq `profiles` cədvəlindən cari istifadəçinin
+    sətrini çəkir (role/status/admin_note) — proqrama giriş icazəsi bu sətrə
+    əsaslanır. Sətr tapılmazsa None qaytarır."""
+    rows = _sb_http("GET",
+                     f"/rest/v1/profiles?select=id,role,status,full_name,is_admin,admin_note&id=eq.{user_id}",
+                     token=token)
+    return rows[0] if rows else None
+
+def friendly_cloud_err(e):
+    """sb_login/sb_refresh/sb_profile xətalarını həkimə anlaşıqlı mesaja çevirir
+    (giriş qapısı və Ayarlar bulud bölməsi ortaq istifadə edir)."""
+    s = str(e)
+    if "invalid_credentials" in s or "Invalid login" in s:
+        return "E-poçt və ya şifrə yanlışdır."
+    if "Email not confirmed" in s:
+        return "E-poçt hələ təsdiqlənməyib — poçtunuzdakı linkə klikləyin."
+    if "vaxt bitdi" in s or "timeout" in s.lower():
+        return "Bulud serverinə bağlantı vaxtı bitdi."
+    if "Bağlantı xətası" in s:
+        sebeb = s.split("Bağlantı xətası:", 1)[-1].strip()
+        return f"Serverə qoşulmaq mümkün olmadı ({sebeb}). İnternet bağlantınızı yoxlayın."
+    return s
+
 # ── OTOMATİK GÜNCELLEME KONTROLÜ ──────────────────────────────────────────────
 # GitHub Releases API-dən ("latest" release) sürüm oxunur — Supabase baza
 # kvotası dolub READ-ONLY rejimə düşdüyü üçün (bax [[dental-supabase-quota-full]])
 # bu mexanizm GitHub-a köçürülüb: hər yeni versiya GitHub Release olaraq
 # yükləndikdə (bax [[reference-bluex-github]] release axını) bu funksiya onu
 # avtomatik tapır, Supabase-dən asılılıq yoxdur.
-APP_VERSION = "1.4.1"
+APP_VERSION = "1.5.0"
 GITHUB_REPO = "elikarayev8-lgtm/bluex-dental-planlama"
 
 def _ver_tuple(s):
@@ -904,7 +948,7 @@ def check_for_update():
     if not surum or _ver_tuple(surum) <= _ver_tuple(APP_VERSION):
         return None
     asset = next((a for a in rel.get("assets", [])
-                  if a.get("name", "").lower() == "bluexdental_setup.exe"), None)
+                  if a.get("name", "").lower() == "digipex_setup.exe"), None)
     if not asset:
         return None
     return {
@@ -2041,7 +2085,7 @@ def pixel_to_tooth(px, py, scale_x, scale_y):
 
 
 # ── BLUEX DENTAL MAP (v4 anatomik tasarım) ────────────────────────────────────
-M_SCALE = 1.6                # harita genel büyütme çarpanı
+M_SCALE = 1.65               # harita genel büyütme çarpanı
 MAP_W, MAP_H = int(500 * M_SCALE), int(364 * M_SCALE)   # ArchCanvas ekran boyutu
 _MS  = 2                     # tam sahne süperörnekleme
 _MTS = 4                     # diş tile iç süperörnekleme (96x240 mantıksal → x4)
@@ -2997,6 +3041,188 @@ class ArchCanvas(tk.Canvas):
 
 # ── ANA UYGULAMA ──────────────────────────────────────────────────────────────
 class DentalApp(ctk.CTk):
+    def _digipex_giris_qapisi(self):
+        """Proqram açılışında digipexdental.com hesabı ilə giriş tələb edir.
+        Təsdiqlənmiş hesabla BİR DƏFƏ uğurlu giriş edildikdən sonra bu
+        kompüterdə AYARLAR['digipex_tesdiqli']=True saxlanır və bir daha
+        tələb olunmur — proqram sonra tam oflayn işləyə bilsin deyə
+        (internet/server olmadan qapıda ilişib qalmasın)."""
+        if not DIGIPEX_GIRIS_MECBURI:
+            return True
+        if AYARLAR.get("digipex_tesdiqli"):
+            return True
+        if not cloud_configured():
+            return True
+
+        result = {"ok": False}
+        gate = ctk.CTkToplevel(self, fg_color=TH["bg"])
+        gate.title("Digipex — Giriş")
+        gate.geometry("440x380")
+        gate.resizable(False, False)
+        gate.attributes("-topmost", True)
+
+        body = ctk.CTkFrame(gate, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=22, pady=20)
+
+        ctk.CTkLabel(body, text=t("Digipex — Həkim Girişi"),
+                     font=ctk.CTkFont(size=16, weight="bold"),
+                     text_color=TH["accent"]).pack(anchor="w", pady=(0, 4))
+        ctk.CTkLabel(body, text=t("digipexdental.com saytındakı hesabınızla daxil olun."),
+                     font=ctk.CTkFont(size=11), text_color=TH["txt_sub"],
+                     justify="left", wraplength=380).pack(anchor="w", pady=(0, 14))
+
+        email_var = tk.StringVar(value=AYARLAR.get("sb_email", ""))
+        pass_var = tk.StringVar()
+        email_e = ctk.CTkEntry(body, textvariable=email_var, placeholder_text=t("E-poçt"), height=34,
+                     border_color=TH["accent_soft"], fg_color=TH["panel_soft"])
+        email_e.pack(fill="x", pady=(0, 8))
+        pass_e = ctk.CTkEntry(body, textvariable=pass_var, placeholder_text=t("Şifrə"), show="•", height=34,
+                     border_color=TH["accent_soft"], fg_color=TH["panel_soft"])
+        pass_e.pack(fill="x")
+
+        status_lbl = ctk.CTkLabel(body, text="", font=ctk.CTkFont(size=11), text_color=TH["txt_sub"],
+                     justify="left", wraplength=380)
+        status_lbl.pack(anchor="w", pady=(10, 4), fill="x")
+
+        busy = {"on": False}
+        def _set_status(txt, col=None):
+            try: status_lbl.configure(text=txt, text_color=col or TH["txt_sub"])
+            except Exception: pass
+
+        def _set_busy(v):
+            busy["on"] = v
+            st = "disabled" if v else "normal"
+            try:
+                login_btn.configure(state=st)
+                recheck_btn.configure(state=st)
+            except Exception: pass
+
+        def _qeydiyyat():
+            import webbrowser
+            webbrowser.open("https://digipexdental.com/qeydiyyat.html")
+
+        def _cixis():
+            result["ok"] = False
+            self.quit()
+
+        def _profili_qiymetlendir(token, uid):
+            try:
+                prof = sb_profile(token, uid)
+            except Exception as e:
+                _set_status(t("Profil yoxlanıla bilmədi: ") + friendly_cloud_err(e), "#C0392B")
+                return
+            _profili_isle(prof)
+
+        def _profili_isle(prof):
+            """Artıq çəkilmiş profil sətrini qiymətləndirir (şəbəkə çağırışı YOXDUR) —
+            `_profili_qiymetlendir` (yeni giriş) və `_recheck` (saxlanmış sessiya)
+            eyni məntiqi bölüşür."""
+            if not prof:
+                _set_status(t("Bu hesab üçün profil tapılmadı — saytda qeydiyyatı tamamlayın."), "#C0392B")
+                return
+            if prof.get("is_admin") or prof.get("role") == "doctor":
+                if prof.get("is_admin") or prof.get("status") == "approved":
+                    AYARLAR["digipex_tesdiqli"] = True
+                    ayar_kaydet(AYARLAR)
+                    result["ok"] = True
+                    self.quit()
+                    return
+                if prof.get("status") == "pending":
+                    _set_status(t("Hesabınız yoxlanılır — təsdiqləndikdə istifadə edə biləcəksiniz."),
+                                "#D4A017")
+                    recheck_btn.pack(side="left", padx=(6, 0))
+                    return
+                qeyd = prof.get("admin_note") or ""
+                _set_status(t("Hesabınız rədd edilib.") + (f" Səbəb: {qeyd}" if qeyd else ""), "#C0392B")
+            else:
+                _set_status(t("Bu proqram yalnız həkim hesabları üçündür."), "#C0392B")
+
+        def _recheck():
+            if busy["on"]: return
+            tok, rtok, uid = (AYARLAR.get("sb_access_token"), AYARLAR.get("sb_refresh_token"),
+                              AYARLAR.get("sb_user_id"))
+            if not (tok and uid):
+                _set_status(t("Əvvəlcə daxil olun."), "#C0392B"); return
+            _set_busy(True); _set_status(t("Yoxlanılır…"))
+            def work():
+                try:
+                    cur_tok = tok
+                    try:
+                        prof = sb_profile(cur_tok, uid)
+                    except RuntimeError:
+                        res = sb_refresh(rtok)
+                        if not res.get("access_token"):
+                            raise RuntimeError(res.get("error_description") or "Sessiya bitib, yenidən daxil olun")
+                        cur_tok = res["access_token"]
+                        AYARLAR["sb_access_token"] = cur_tok
+                        AYARLAR["sb_refresh_token"] = res.get("refresh_token")
+                        ayar_kaydet(AYARLAR)
+                        prof = sb_profile(cur_tok, uid)
+                    gate.after(0, lambda: (_set_busy(False), _profili_isle(prof)))
+                except Exception as e:
+                    err = e
+                    gate.after(0, lambda: (_set_busy(False),
+                                            _set_status(f"✗ {friendly_cloud_err(err)}", "#C0392B")))
+            threading.Thread(target=work, daemon=True).start()
+
+        def _login():
+            if busy["on"]: return
+            email, pw = email_var.get().strip(), pass_var.get()
+            if not email or not pw:
+                _set_status(t("E-poçt və şifrə daxil edin"), "#C0392B"); return
+            _set_busy(True); _set_status(t("Giriş edilir…"))
+            def work():
+                try:
+                    res = sb_login(email, pw)
+                    if not res.get("access_token"):
+                        raise RuntimeError(res.get("error_description") or res.get("msg") or "Bilinməyən xəta")
+                    AYARLAR["sb_access_token"]  = res["access_token"]
+                    AYARLAR["sb_refresh_token"] = res.get("refresh_token")
+                    AYARLAR["sb_user_id"]       = res.get("user", {}).get("id")
+                    AYARLAR["sb_email"]         = email
+                    ayar_kaydet(AYARLAR)
+                    tok, uid = AYARLAR["sb_access_token"], AYARLAR["sb_user_id"]
+                    gate.after(0, lambda: (_set_busy(False), _profili_qiymetlendir(tok, uid)))
+                except Exception as e:
+                    err = e
+                    gate.after(0, lambda: (_set_busy(False),
+                                            _set_status(f"✗ {friendly_cloud_err(err)}", "#C0392B")))
+            threading.Thread(target=work, daemon=True).start()
+
+        btn_row = ctk.CTkFrame(body, fg_color="transparent")
+        btn_row.pack(anchor="w", pady=(6, 0))
+        login_btn = ctk.CTkButton(btn_row, text=t("Daxil ol"), width=100, height=32,
+                      fg_color=TH["accent"], hover_color=TH["accent_hover"], command=_login)
+        login_btn.pack(side="left")
+        recheck_btn = ctk.CTkButton(btn_row, text=t("Yenidən yoxla"), width=120, height=32,
+                      fg_color=TH["indigo"], hover_color=TH["indigo_hover"], command=_recheck)
+        # yalnız gözləmə vəziyyətində göstərilir (bax _profili_qiymetlendir)
+
+        ctk.CTkButton(body, text=t("Hesabınız yoxdur? digipexdental.com-da qeydiyyat"),
+                      fg_color="transparent", text_color=TH["indigo"], hover_color=TH["accent_soft"],
+                      anchor="w", command=_qeydiyyat).pack(anchor="w", pady=(16, 0), fill="x")
+        ctk.CTkButton(body, text=t("Bağla"), fg_color="transparent", border_width=1,
+                      border_color=TH["border"], text_color=TH["txt_sub"], width=80, command=_cixis
+                      ).pack(anchor="e", pady=(10, 0))
+
+        pass_e.bind("<Return>", lambda e: _login())
+        gate.protocol("WM_DELETE_WINDOW", _cixis)
+
+        if AYARLAR.get("sb_refresh_token") and AYARLAR.get("sb_user_id"):
+            gate.after(200, _recheck)   # saxlanmış sessiya varsa səssizcə yoxla
+
+        # `wait_window()` ƏVƏZİNƏ `self.mainloop()` istifadə olunur: işçi
+        # thread-in (_login/_recheck) nəticəni göstərmək üçün çağırdığı
+        # `gate.after(0, ...)` yalnız HƏQİQİ mainloop aktiv olanda thread-lər
+        # arası təhlükəsizdir — `wait_window()` bunu etmir və "main thread is
+        # not in main loop" xətasını SƏSSİZCƏ (daemon thread-də, konsolsuz
+        # exe-də görünməz) atıb düyməni həmişəlik "busy" vəziyyətdə saxlayırdı
+        # (bax [[digipex_site_shared_login]] — "Daxil ol işləmir" bugı).
+        gate.grab_set()
+        self.mainloop()
+        gate.destroy()
+        return result["ok"]
+
     def __init__(self):
         super().__init__()
         self.title("Digipex")
@@ -3004,6 +3230,11 @@ class DentalApp(ctk.CTk):
             if os.path.exists(ICON_FILE): self.iconbitmap(ICON_FILE)
         except Exception: pass
         self.geometry("1400x820")
+        self.withdraw()   # giriş qapısı təsdiqlənənə qədər boş pəncərə görünməsin
+        if not self._digipex_giris_qapisi():
+            self.destroy()
+            sys.exit(0)
+        self.deiconify()
         # büyük harita için tam ekran çalışma alanı (mainloop başladıktan sonra)
         self.after(50, self._maximize)
         self.hastalar = veri_yukle()
@@ -3085,53 +3316,204 @@ class DentalApp(ctk.CTk):
             pass
 
     def _build(self):
-        self.grid_columnconfigure(1,weight=1)
-        self.grid_rowconfigure(0,weight=1)
+        """Medit Link tərzi ümumi çərçivə (2026-12 UI yenilənməsi, Phase 1):
+        üst başlıq zolağı + sol nazik ikon-rail + sağda səhifə qabı
+        (self.pages). Köhnə pasient siyahısı/axtarış/aksordeon (`self.scroll`,
+        `_lista_guncelle`, `_yukle`, s.) MƏNTİQCƏ dəyişmədən "Pasiyentlər"
+        səhifəsinin içinə köçürülüb — digər səhifələr hələ placeholder-dır,
+        növbəti mərhələlərdə dolduracaq."""
+        self.grid_columnconfigure(0,weight=1)
+        self.grid_rowconfigure(1,weight=1)
 
-        sol = ctk.CTkFrame(self,width=240,corner_radius=0,fg_color=TH["sidebar"])
-        sol.grid(row=0,column=0,sticky="nsew"); sol.grid_propagate(False)
-        sol.grid_rowconfigure(6,weight=1); sol.grid_columnconfigure(0,weight=1)
-        ctk.CTkLabel(sol,text=t("🦷  P A S İ E N T L Ə R"),font=ctk.CTkFont(size=13,weight="bold"),
-                     text_color=TH["txt_faint"]).grid(row=0,column=0,padx=14,pady=(20,10),sticky="w")
-        ctk.CTkButton(sol,text=t("+  Yeni Pasient"),height=38,corner_radius=10,
+        # ── Üst başlıq zolağı ────────────────────────────────────────────
+        header = ctk.CTkFrame(self,height=56,corner_radius=0,fg_color=TH["header_bg"])
+        header.grid(row=0,column=0,sticky="ew"); header.grid_propagate(False)
+        header.grid_columnconfigure(1,weight=1)
+        alt_xett = ctk.CTkFrame(header,height=1,fg_color=TH["border"],corner_radius=0)
+        alt_xett.place(relx=0,rely=1.0,relwidth=1.0,anchor="sw")
+
+        logo_f = ctk.CTkFrame(header,fg_color="transparent")
+        logo_f.grid(row=0,column=0,padx=20,sticky="w")
+        ctk.CTkLabel(logo_f,text="🦷 Digipex",font=ctk.CTkFont(size=16,weight="bold"),
+                     text_color=TH["accent"]).pack(side="left")
+        ctk.CTkLabel(logo_f,text=f"  v{APP_VERSION}",font=ctk.CTkFont(size=10),
+                     text_color=TH["txt_faint"]).pack(side="left",pady=(6,0))
+
+        hr = ctk.CTkFrame(header,fg_color="transparent")
+        hr.grid(row=0,column=2,padx=16,sticky="e")
+        ctk.CTkButton(hr,text="🔔",width=34,height=34,corner_radius=8,
+                      fg_color="transparent",hover_color=TH["panel_soft"],
+                      text_color=TH["txt_sub"],font=ctk.CTkFont(size=14),
+                      command=self._bildiris_tiklandi).pack(side="left",padx=(0,4))
+        self.cloud_status_lbl = ctk.CTkLabel(hr,text="",font=ctk.CTkFont(size=11),
+                                             text_color=TH["txt_sub"])
+        self.cloud_status_lbl.pack(side="left",padx=(4,0))
+        # Sağ yuxarıdakı ⚙ Ayarlar düyməsi silindi — sol rail-in aşağısındakı
+        # "Ayarlar" ikonu artıq eyni funksiyanı görür, təkrar idi.
+        self._cloud_status_guncelle()
+
+        # ── Alt sahə: sol ikon-rail + səhifə qabı ───────────────────────
+        alt = ctk.CTkFrame(self,fg_color=TH["bg"],corner_radius=0)
+        alt.grid(row=1,column=0,sticky="nsew")
+        alt.grid_columnconfigure(1,weight=1); alt.grid_rowconfigure(0,weight=1)
+
+        rail = ctk.CTkFrame(alt,width=72,corner_radius=0,fg_color=TH["rail_bg"])
+        rail.grid(row=0,column=0,sticky="nsew"); rail.grid_propagate(False)
+        rail_xett = ctk.CTkFrame(rail,width=1,fg_color=TH["rail_border"],corner_radius=0)
+        rail_xett.place(relx=1.0,rely=0,relheight=1.0,anchor="ne")
+        rail.grid_rowconfigure(6,weight=1); rail.grid_columnconfigure(0,weight=1)
+
+        self._rail_btnler = {}
+        for i,(pid,ikon,etiket) in enumerate([
+            ("pasientler",  "🧑", t("Pasiyentlər")),
+            ("mualiceler",  "🦷", t("Müalicələr")),
+            ("rentgen",     "🩻", t("Rentgen")),
+            ("ai",          "💬", t("AI")),
+            ("zibil",       "🗑", t("Zibil")),
+        ]):
+            self._rail_dugmesi_yarat(rail,i,ikon,etiket,pid)
+        self._rail_dugmesi_yarat(rail,7,"❓",t("Kömək"),"komek")
+        self._rail_dugmesi_yarat(rail,8,"⚙",t("Ayarlar"),"ayarlar")
+
+        self.pages_qab = ctk.CTkFrame(alt,fg_color=TH["bg"],corner_radius=0)
+        self.pages_qab.grid(row=0,column=1,sticky="nsew")
+        self.pages_qab.grid_columnconfigure(0,weight=1); self.pages_qab.grid_rowconfigure(0,weight=1)
+        self.pages = {}
+        self._aktif_sehife = None
+
+        self._sehife_qur_pasientler()
+        for pid,basliq in [("mualiceler",t("Müalicələr — tezliklə")),
+                           ("rentgen",t("Rentgen — tezliklə")),
+                           ("ai",t("AI köməkçi — tezliklə")),
+                           ("zibil",t("Zibil qutusu — tezliklə"))]:
+            self._sehife_qur_placeholder(pid,basliq)
+
+        self._sehife_goster("pasientler")
+
+    def _rail_dugmesi_yarat(self,parent,row,ikon,etiket,pid):
+        """Sol ikon-rail-də bir bənd: ikon+kiçik yazı, seçili olanda mavi
+        mətn+sol xətt (_sehife_goster bunu yeniləyir)."""
+        f = ctk.CTkFrame(parent,fg_color="transparent",corner_radius=0)
+        f.grid(row=row,column=0,sticky="ew",pady=1)
+        bar = ctk.CTkFrame(f,width=3,fg_color="transparent",corner_radius=0)
+        bar.place(relx=0,rely=0,relheight=1.0,anchor="nw")
+        btn = ctk.CTkButton(f,text=f"{ikon}\n{etiket}",width=72,height=56,corner_radius=0,
+                      fg_color="transparent",hover_color=TH["accent_soft"],
+                      text_color=TH["rail_icon"],font=ctk.CTkFont(size=10),
+                      command=lambda p=pid:self._rail_tiklandi(p))
+        btn.pack(fill="x")
+        self._rail_btnler[pid] = {"bar":bar,"btn":btn}
+
+    def _rail_tiklandi(self,pid):
+        if pid == "ayarlar":
+            self._ayarlar_ac(); return
+        if pid == "komek":
+            import tkinter.messagebox as mb
+            mb.showinfo(t("Kömək"), t("Kömək bölməsi tezliklə əlavə olunacaq."))
+            return
+        if pid == "pasientler":
+            # Rail ikonuna hər klikdə pasient siyahısına qayıt (hətta artıq
+            # bu səhifədəykən — vaka/plan dərinliyindən "evə" qayıtmaq üçün).
+            self._pv_goster("liste")
+        self._sehife_goster(pid)
+
+    def _sehife_goster(self,pid):
+        """Yalnız bir `self.pages[...]` çərçivəsini göstərir, qalanlarını
+        gizlədir (eyni texnika: köhnə `self.kars`/`self.icerik` keçidi)."""
+        if pid not in self.pages or self._aktif_sehife == pid:
+            return
+        for p,frame in self.pages.items():
+            frame.grid_remove()
+        self.pages[pid].grid()
+        self._aktif_sehife = pid
+        for p,widgets in self._rail_btnler.items():
+            aktif = (p == pid)
+            widgets["btn"].configure(text_color=TH["rail_icon_active"] if aktif else TH["rail_icon"])
+            widgets["bar"].configure(fg_color=TH["rail_active_bar"] if aktif else "transparent")
+
+    def _bildiris_tiklandi(self):
+        # Yeni rentgen/CBCT bildirişi — hələlik vizual yer tutucu, köhnə
+        # x-ray növbəsi dialoqu (_check_xray_queue) məntiqcə dəyişmədi.
+        import tkinter.messagebox as mb
+        mb.showinfo(t("Bildirişlər"), t("Hələlik bildiriş yoxdur."))
+
+    def _sehife_qur_placeholder(self,pid,metin):
+        sehife = ctk.CTkFrame(self.pages_qab,fg_color=TH["bg"],corner_radius=0)
+        sehife.grid(row=0,column=0,sticky="nsew")
+        ctk.CTkLabel(sehife,text=metin,font=ctk.CTkFont(size=15),
+                     text_color=TH["txt_sub"]).place(relx=0.5,rely=0.4,anchor="center")
+        self.pages[pid] = sehife
+
+    def _sehife_qur_pasientler(self):
+        """"Pasiyentlər" səhifəsi — 3 addımlı "drill-down" naviqasiya, hər
+        addım əvvəlkini əvəz edir (yanda ayrıca siyahı qalmır):
+        Pasiyent siyahısı → (klik) həmin pasientin vaka siyahısı →
+        (klik) Plan Detalı (diş xəritəsi/tablar, mövcud self.sag/self.icerik)."""
+        sehife = ctk.CTkFrame(self.pages_qab,fg_color=TH["bg"],corner_radius=0)
+        sehife.grid(row=0,column=0,sticky="nsew")
+        sehife.grid_columnconfigure(0,weight=1); sehife.grid_rowconfigure(0,weight=1)
+        self.pages["pasientler"] = sehife
+
+        # ── 1) Pasiyent siyahısı (tam en) ──
+        self._pv_liste = ctk.CTkFrame(sehife,fg_color=TH["bg"],corner_radius=0)
+        self._pv_liste.grid_columnconfigure(0,weight=1); self._pv_liste.grid_rowconfigure(2,weight=1)
+
+        ctk.CTkLabel(self._pv_liste,text=t("🦷  P A S İ E N T L Ə R"),
+                     font=ctk.CTkFont(size=16,weight="bold"),
+                     text_color=TH["txt"]).grid(row=0,column=0,padx=16,pady=(16,8),sticky="w")
+
+        toolbar = ctk.CTkFrame(self._pv_liste,fg_color="transparent")
+        toolbar.grid(row=1,column=0,padx=16,pady=(0,8),sticky="ew")
+        ctk.CTkButton(toolbar,text=t("+  Yeni Pasient"),height=36,corner_radius=10,
                       fg_color=TH["accent"],hover_color=TH["accent_hover"],
                       font=ctk.CTkFont(size=13,weight="bold"),
-                      command=self._yeni_hasta).grid(row=1,column=0,padx=10,pady=(0,6),sticky="ew")
-        ctk.CTkButton(sol,text=t("📅  Randevu Təqvimi"),height=38,corner_radius=10,
+                      command=self._yeni_hasta).pack(side="left",padx=(0,8))
+        ctk.CTkButton(toolbar,text=t("📅  Randevu Təqvimi"),height=36,corner_radius=10,
                       fg_color=TH["indigo"],hover_color=TH["indigo_hover"],
                       font=ctk.CTkFont(size=13,weight="bold"),
-                      command=self._randevu_ac).grid(row=2,column=0,padx=10,pady=(0,6),sticky="ew")
-        ctk.CTkButton(sol,text=t("📊  Statistika"),height=38,corner_radius=10,
+                      command=self._randevu_ac).pack(side="left",padx=(0,8))
+        ctk.CTkButton(toolbar,text=t("📊  Statistika"),height=36,corner_radius=10,
                       fg_color=TH["ok"],hover_color=TH["ok_hover"],
                       font=ctk.CTkFont(size=13,weight="bold"),
-                      command=self._statistika_ac).grid(row=3,column=0,padx=10,pady=(0,6),sticky="ew")
-        ctk.CTkButton(sol,text=t("📂  Pasient Yükle (.bxd)"),height=34,corner_radius=10,
-                      fg_color="transparent",border_width=1,border_color="#3B5E8F",
-                      text_color="#B9CDEB",hover_color=TH["sidebar_row"],
-                      command=self._hasta_yukle).grid(row=4,column=0,padx=10,pady=(0,10),sticky="ew")
-        arama_f = ctk.CTkFrame(sol,fg_color="transparent")
-        arama_f.grid(row=5,column=0,padx=10,pady=(0,6),sticky="ew")
-        arama_f.grid_columnconfigure(0,weight=1)
-        ctk.CTkEntry(arama_f,textvariable=self.hasta_arama_var,
-                     placeholder_text=t("🔍 Hasta axtar…"),height=32,corner_radius=8,
-                     border_color=TH["accent_soft"],fg_color=TH["sidebar_row"],
-                     text_color="white").grid(row=0,column=0,sticky="ew")
-        self.scroll = ctk.CTkScrollableFrame(sol,fg_color="transparent")
-        self.scroll.grid(row=6,column=0,padx=4,pady=4,sticky="nsew")
-        ctk.CTkButton(sol,text=t("⚙  Ayarlar"),height=32,corner_radius=10,
-                      fg_color="transparent",border_width=1,border_color="#3B5E8F",
-                      text_color="#B9CDEB",hover_color=TH["sidebar_row"],
-                      command=self._ayarlar_ac).grid(row=7,column=0,padx=10,pady=(4,4),sticky="ew")
-        self.cloud_status_lbl = ctk.CTkLabel(sol,text="",font=ctk.CTkFont(size=10),
-                                             text_color="#7A99C4")
-        self.cloud_status_lbl.grid(row=8,column=0,padx=12,pady=(0,2),sticky="w")
-        self._cloud_status_guncelle()
-        self.sesli_status_lbl = ctk.CTkLabel(sol,text="",font=ctk.CTkFont(size=10),
-                                             text_color="#7A99C4")
-        self.sesli_status_lbl.grid(row=9,column=0,padx=12,pady=(0,10),sticky="w")
+                      command=self._statistika_ac).pack(side="left",padx=(0,8))
+        ctk.CTkButton(toolbar,text=t("📂  Pasient Yükle (.bxd)"),height=32,corner_radius=10,
+                      fg_color="transparent",border_width=1,border_color=TH["border"],
+                      text_color=TH["txt_sub"],hover_color=TH["sidebar_row"],
+                      command=self._hasta_yukle).pack(side="left",padx=(0,8))
+        ctk.CTkEntry(toolbar,textvariable=self.hasta_arama_var,
+                     placeholder_text=t("🔍 Hasta axtar…"),height=32,width=220,corner_radius=8,
+                     border_color=TH["accent_soft"],fg_color=TH["panel"],
+                     text_color=TH["txt"]).pack(side="left",padx=(8,0))
 
-        self.sag = ctk.CTkFrame(self,fg_color=TH["bg"],corner_radius=0)
-        self.sag.grid(row=0,column=1,sticky="nsew")
+        self.scroll = ctk.CTkScrollableFrame(self._pv_liste,fg_color="transparent")
+        self.scroll.grid(row=2,column=0,padx=12,pady=4,sticky="nsew")
+        self.sesli_status_lbl = ctk.CTkLabel(self._pv_liste,text="",font=ctk.CTkFont(size=10),
+                                             text_color=TH["txt_faint"])
+        self.sesli_status_lbl.grid(row=3,column=0,padx=16,pady=(0,10),sticky="w")
+
+        # ── 2) Seçilmiş pasientin vaka siyahısı (tam en) ──
+        self._pv_vakalar = ctk.CTkFrame(sehife,fg_color=TH["bg"],corner_radius=0)
+        self._pv_vakalar.grid_columnconfigure(0,weight=1); self._pv_vakalar.grid_rowconfigure(1,weight=1)
+
+        vst = ctk.CTkFrame(self._pv_vakalar,fg_color="transparent")
+        vst.grid(row=0,column=0,padx=16,pady=(16,8),sticky="ew")
+        ctk.CTkButton(vst,text=t("←  Pasiyentlər"),width=130,height=34,corner_radius=10,
+                      fg_color="transparent",border_width=1,border_color=TH["border"],
+                      text_color=TH["txt_sub"],hover_color=TH["sidebar_row"],
+                      command=lambda: self._pv_goster("liste")).pack(side="left")
+        self._pv_vaka_baslik = ctk.CTkLabel(vst,text="",font=ctk.CTkFont(size=16,weight="bold"),
+                                             text_color=TH["txt"])
+        self._pv_vaka_baslik.pack(side="left",padx=(14,0))
+        ctk.CTkButton(vst,text=t("➕  Yeni Vaka"),height=34,corner_radius=10,
+                      fg_color=TH["accent"],hover_color=TH["accent_hover"],
+                      font=ctk.CTkFont(size=12,weight="bold"),
+                      command=lambda: self._yeni_vaka(self.aktif_hid) if self.aktif_hid else None
+                      ).pack(side="right")
+        self._vaka_scroll = ctk.CTkScrollableFrame(self._pv_vakalar,fg_color="transparent")
+        self._vaka_scroll.grid(row=1,column=0,padx=12,pady=4,sticky="nsew")
+
+        # ── 3) Plan Detalı (diş xəritəsi/tablar) — mövcud self.sag/self.icerik ──
+        self.sag = ctk.CTkFrame(sehife,fg_color=TH["bg"],corner_radius=0)
         self.sag.grid_columnconfigure(0,weight=1); self.sag.grid_rowconfigure(0,weight=1)
 
         self.kars = ctk.CTkLabel(self.sag,text=t("Pasient seçin və ya yeni pasient əlavə edin"),
@@ -3145,20 +3527,66 @@ class DentalApp(ctk.CTk):
         self.icerik.grid_rowconfigure(1,weight=1)
         self._build_icerik()
 
+        self._pv_aktif_gorunus = "liste"
+        self._pv_goster("liste")
+
+    def _pv_goster(self, view):
+        """Pasiyentlər səhifəsinin 3 alt-görünüşü arasında keçid: yalnız
+        biri görünür, o birilər tam gizlənir (yanda qalmır)."""
+        for v, frame in (("liste", self._pv_liste),
+                          ("vakalar", self._pv_vakalar),
+                          ("plan", self.sag)):
+            if v == view:
+                frame.grid(row=0, column=0, sticky="nsew")
+            else:
+                frame.grid_remove()
+        self._pv_aktif_gorunus = view
+
+    def _pasient_ac(self, hid):
+        """Pasiyent siyahısında bir sətrə klik → həmin pasientin vaka
+        siyahısı səhifəsini açır (heç bir vaka hələ yüklənmir)."""
+        self.aktif_hid = hid
+        self.aktif_vid = None
+        self._vaka_liste_guncelle()
+        self._pv_goster("vakalar")
+
+    def _vaka_liste_guncelle(self):
+        hid = self.aktif_hid
+        h = self.hastalar.get(hid, {}) if hid else {}
+        self._pv_vaka_baslik.configure(text=h.get("ad",""))
+        for w in self._vaka_scroll.winfo_children():
+            w.destroy()
+        vakalar = h.get("vakalar", {})
+        if not vakalar:
+            ctk.CTkLabel(self._vaka_scroll, text=t("Hələ vaka yoxdur."),
+                         text_color=TH["txt_faint"]).pack(pady=20)
+            return
+        for vid, v in sorted(vakalar.items(), key=lambda x: x[1].get("tarih","")):
+            aktif = (vid == self.aktif_vid)
+            self._render_vaka(self._vaka_scroll, hid, vid, v, aktif)
+
     def _build_icerik(self):
-        ust = ctk.CTkFrame(self.icerik,fg_color=TH["panel"],height=58,corner_radius=14)
-        ust.grid(row=0,column=0,sticky="ew",padx=10,pady=(10,4)); ust.grid_propagate(False)
+        ust = ctk.CTkFrame(self.icerik,fg_color=TH["panel"],height=52,corner_radius=14)
+        ust.grid(row=0,column=0,sticky="ew",padx=10,pady=(4,0)); ust.grid_propagate(False)
         ust.grid_columnconfigure(1,weight=1)
+        ctk.CTkButton(ust,text="←",width=36,height=36,corner_radius=10,
+                      fg_color="transparent",border_width=1,border_color=TH["border"],
+                      text_color=TH["txt_sub"],hover_color=TH["sidebar_row"],
+                      font=ctk.CTkFont(size=14,weight="bold"),
+                      command=lambda: (self._vaka_liste_guncelle(), self._pv_goster("vakalar"))
+                      ).grid(row=0,column=0,padx=(14,0),pady=8)
         self.kart_lbl = ctk.CTkLabel(ust,text="",font=ctk.CTkFont(size=16,weight="bold"),
                                       text_color=TH["txt"])
-        self.kart_lbl.grid(row=0,column=0,padx=18,pady=14,sticky="w")
-        sf = ctk.CTkFrame(ust,fg_color="transparent")
-        sf.grid(row=0,column=1,padx=10,sticky="e")
+        self.kart_lbl.grid(row=0,column=1,padx=12,pady=8,sticky="w")
+        # Explicit kiçik width/height: VR düymələri gizlədiləndə (varsayılan)
+        # bu frame boş qalır — ölçü verilməsə CTkFrame-in defolt 200x200
+        # "istək ölçüsü" bütöv başlıq sətrini şişirdib kart_lbl/geri
+        # düyməsini görünən sahədən kənara itələyir.
+        sf = ctk.CTkFrame(ust,fg_color="transparent",width=10,height=36)
+        sf.grid(row=0,column=2,padx=10,sticky="e")
+        # Köhnə İlkin Vəziyyət/Plan/Müalicə düymələri silindi (CTkTabview-in
+        # öz sekmə zolağı artıq eyni 3 (+2) sekməni göstərir — təkrar idi).
         self.step_btn=[]
-        for sid,etiket in [(2,"İlkin Vəziyyət"),(0,"Plan"),(1,"Müalicə")]:
-            b=ctk.CTkButton(sf,text=t(etiket),width=110,height=32,corner_radius=16,
-                            command=lambda s=sid:self._step(s))
-            b.pack(side="left",padx=4); self.step_btn.append((sid,b))
 
         # VR düymələri — Ayarlar'dakı "VR Rejimi" açarı ilə göstərilib/gizlədilir
         self._vr_dugmeleri_sf = sf
@@ -3201,16 +3629,16 @@ class DentalApp(ctk.CTk):
     def _build_pI(self):
         self.pI.grid_columnconfigure(0,weight=1); self.pI.grid_rowconfigure(0,weight=1)
         content=ctk.CTkFrame(self.pI,fg_color="transparent")
-        content.grid(row=0,column=0,sticky="nsew",padx=4,pady=4)
+        content.grid(row=0,column=0,sticky="nsew",padx=4,pady=(2,2))
         content.grid_columnconfigure(0,weight=1); content.grid_rowconfigure(1,weight=1)
         self._tbar(content, 0, tab="ilkin")
-        arch_f=ctk.CTkFrame(content,fg_color="transparent")
+        arch_f=ctk.CTkScrollableFrame(content,fg_color="transparent")
         arch_f.grid(row=1,column=0,sticky="nsew")
         self.arch2=ArchCanvas(arch_f,self._tikla2,on_range=self._tikla2_range,
                                on_long_press=self._dis_uzun_bas1)
         self.arch2.band_label = t("Diş Daşı")
         self.arch2.ilkin = True
-        self.arch2.pack(side="left",anchor="n",padx=10,pady=8)
+        self.arch2.pack(side="left",anchor="n",padx=10,pady=(4,8))
 
         infoI_f=ctk.CTkFrame(arch_f,fg_color=TH["panel"],width=270,corner_radius=12)
         infoI_f.pack(side="left",fill="y",padx=(0,8),pady=8)
@@ -3240,7 +3668,7 @@ class DentalApp(ctk.CTk):
         self.p0.grid_columnconfigure(0,weight=1)
         self.p0.grid_rowconfigure(1,weight=1)
         form = ctk.CTkFrame(self.p0,fg_color=TH["panel"],corner_radius=12)
-        form.grid(row=0,column=0,sticky="ew",padx=8,pady=(6,4))
+        form.grid(row=0,column=0,sticky="ew",padx=8,pady=(2,2))
         form.grid_columnconfigure((0,1,2,3,4,5,6),weight=1)
         for i,(lbl,attr) in enumerate([("Ad Soyad","p0_ad"),("Yaş","p0_yas"),
                 ("Telefon","p0_tel"),("TC/ID","p0_tc"),("Qeyd","p0_not")]):
@@ -3271,21 +3699,22 @@ class DentalApp(ctk.CTk):
         kb.grid(row=1,column=7,padx=8,pady=(0,8)); self.p0_kaydet=kb
 
         content=ctk.CTkFrame(self.p0,fg_color="transparent")
-        content.grid(row=1,column=0,sticky="nsew",padx=4,pady=4)
+        content.grid(row=1,column=0,sticky="nsew",padx=4,pady=(2,2))
         content.grid_columnconfigure(0,weight=1); content.grid_rowconfigure(1,weight=1)
         self._tbar(content, 0, tab="plan")
-        arch_f=ctk.CTkFrame(content,fg_color="transparent")
+        arch_f=ctk.CTkScrollableFrame(content,fg_color="transparent")
         arch_f.grid(row=1,column=0,sticky="nsew")
 
         self.arch0=ArchCanvas(arch_f,self._tikla0,on_range=self._tikla0_range)
-        self.arch0.pack(side="left",anchor="n",padx=10,pady=8)
+        self.arch0.pack(side="left",anchor="n",padx=10,pady=(4,8))
 
-        info_f=ctk.CTkFrame(arch_f,fg_color=TH["panel"],width=220,corner_radius=12)
-        info_f.pack(side="left",fill="both",expand=True,padx=(0,8),pady=8)
+        info_f=ctk.CTkFrame(arch_f,fg_color=TH["panel"],width=280,corner_radius=12)
+        info_f.pack(side="left",fill="y",padx=(0,8),pady=8)
+        info_f.pack_propagate(False)
         ctk.CTkLabel(info_f,text=t("SEÇİLİ DİŞ"),
                      font=ctk.CTkFont(size=11,weight="bold"),text_color=TH["accent"]).pack(pady=(16,4))
         self.dis_info=ctk.CTkLabel(info_f,text="—",font=ctk.CTkFont(size=14,weight="bold"),
-                                    text_color=TH["txt"],wraplength=320,justify="left")
+                                    text_color=TH["txt"],wraplength=250,justify="left")
         self.dis_info.pack(pady=4)
         ctk.CTkLabel(info_f,text=t("PLANLANMIŞ"),
                      font=ctk.CTkFont(size=11,weight="bold"),text_color=TH["accent"]).pack(pady=(16,4))
@@ -3295,10 +3724,10 @@ class DentalApp(ctk.CTk):
     def _build_p1(self):
         self.p1.grid_columnconfigure(0,weight=1); self.p1.grid_rowconfigure(0,weight=1)
         content=ctk.CTkFrame(self.p1,fg_color="transparent")
-        content.grid(row=0,column=0,sticky="nsew",padx=4,pady=4)
+        content.grid(row=0,column=0,sticky="nsew",padx=4,pady=(2,2))
         content.grid_columnconfigure(0,weight=1); content.grid_rowconfigure(1,weight=1)
         self._tbar(content, 0, tab="tedavi")
-        arch_f=ctk.CTkFrame(content,fg_color="transparent")
+        arch_f=ctk.CTkScrollableFrame(content,fg_color="transparent")
         arch_f.grid(row=1,column=0,sticky="nsew")
 
         timeline_f=ctk.CTkFrame(content,fg_color=TH["panel"],corner_radius=12,height=128)
@@ -3312,7 +3741,7 @@ class DentalApp(ctk.CTk):
         self.muayine_xetti.grid(row=1,column=0,sticky="nsew",padx=6,pady=(0,4))
         self.arch1=ArchCanvas(arch_f,self._tikla1,on_range=self._tikla1_range,
                                on_long_press=self._dis_uzun_bas1)
-        self.arch1.pack(side="left",anchor="n",padx=10,pady=8)
+        self.arch1.pack(side="left",anchor="n",padx=10,pady=(4,8))
 
         info1_f=ctk.CTkFrame(arch_f,fg_color=TH["panel"],width=270,corner_radius=12)
         info1_f.pack(side="left",fill="y",padx=(0,8),pady=8)
@@ -4089,7 +4518,7 @@ class DentalApp(ctk.CTk):
 
     def _tbar(self, parent, row, tab="plan"):
         tb=ctk.CTkFrame(parent,fg_color=TH["panel"],corner_radius=12)
-        tb.grid(row=row,column=0,sticky="ew",padx=8,pady=(4,0))
+        tb.grid(row=row,column=0,sticky="ew",padx=8,pady=(2,0))
         for tid,lbl,rgb in TEDAVILER:
             if tid in ("kok", "curuk") and tab != "ilkin": continue
             if tid == "gozlem" and tab == "ilkin": continue
@@ -4642,6 +5071,7 @@ class DentalApp(ctk.CTk):
         self.kars.grid_remove()
         self.icerik.grid(row=0,column=0,sticky="nsew")
         self.sag.grid_rowconfigure(0,weight=1)
+        self._pv_goster("plan")
         for attr,key in [("p0_ad","ad"),("p0_yas","yas"),
                           ("p0_tel","tel"),("p0_tc","tc"),("p0_not","notlar_genel")]:
             e=getattr(self,attr); e.delete(0,"end"); e.insert(0,h.get(key,""))
@@ -4735,18 +5165,17 @@ class DentalApp(ctk.CTk):
 
     def _render_hasta(self, hid, h):
         ad = h.get("ad","İsimsiz")
-        expanded = hid in self.expanded_hids
         vakalar = h.get("vakalar", {})
 
-        # ── Hasta satırı ──
+        # ── Hasta satırı — klik edəndə bu pasientin vaka siyahısı açılır ──
         satir = ctk.CTkFrame(self.scroll, corner_radius=10,
                               fg_color=TH["accent"] if hid==self.aktif_hid else TH["sidebar_row"],
                               cursor="hand2")
         satir.pack(fill="x", padx=4, pady=(3,0))
 
-        # Ok
-        ok_lbl = ctk.CTkLabel(satir, text="▼" if expanded else "▶",
-                               width=16, font=ctk.CTkFont(size=10),
+        # Ok (həmişə "›" — növbəti səhifəyə keçid işarəsi)
+        ok_lbl = ctk.CTkLabel(satir, text="›",
+                               width=16, font=ctk.CTkFont(size=12,weight="bold"),
                                text_color="white" if hid==self.aktif_hid else TH["txt_faint"])
         ok_lbl.pack(side="left", padx=(8,0), pady=6)
 
@@ -4762,25 +5191,17 @@ class DentalApp(ctk.CTk):
         # Ad + vaka sayısı
         l2 = ctk.CTkLabel(satir, text=ad,
                             font=ctk.CTkFont(size=12,weight="bold"),
-                            text_color="white")
+                            text_color="white" if hid==self.aktif_hid else TH["txt"])
         l2.pack(side="left")
         ctk.CTkLabel(satir, text=f"  {len(vakalar)}v",
                       font=ctk.CTkFont(size=10), text_color=TH["txt_faint"]).pack(side="left")
 
-        # Sol tık → toggle accordion
+        # Sol tık → bu pasientin vaka siyahısını aç
         for w in (satir,ok_lbl,l1,l2):
-            w.bind("<Button-1>", lambda e,hid=hid: self._toggle_expand(hid=hid))
+            w.bind("<Button-1>", lambda e,hid=hid: self._pasient_ac(hid))
         # Sağ tık → menü
         for w in (satir,ok_lbl,l1,l2):
             w.bind("<Button-3>", lambda e,hid=hid: self._hasta_menu(e,hid))
-
-        # ── Vaka listesi (accordion) ──
-        if expanded:
-            vf = ctk.CTkFrame(self.scroll, fg_color=TH["sidebar_sub"], corner_radius=8)
-            vf.pack(fill="x", padx=(20,4), pady=(0,3))
-            for vid, v in sorted(vakalar.items(), key=lambda x: x[1].get("tarih","")):
-                aktif = (hid==self.aktif_hid and vid==self.aktif_vid)
-                self._render_vaka(vf, hid, vid, v, aktif)
 
     def _render_vaka(self, parent, hid, vid, v, aktif):
         vf = ctk.CTkFrame(parent, corner_radius=8,
@@ -4791,7 +5212,7 @@ class DentalApp(ctk.CTk):
         tarih = v.get("tarih","")
         lbl = ctk.CTkLabel(vf, text=f"📋 {ad}",
                             font=ctk.CTkFont(size=11,weight="bold" if aktif else "normal"),
-                            text_color="white" if aktif else "#D7E5F7")
+                            text_color="white" if aktif else TH["txt"])
         lbl.pack(side="left", padx=8, pady=4)
         ctk.CTkLabel(vf, text=tarih,
                       font=ctk.CTkFont(size=9), text_color=TH["txt_faint"]).pack(side="left")
@@ -4894,17 +5315,6 @@ class DentalApp(ctk.CTk):
         # Launch or focus packaged EXE
         self._launch_or_focus_ue5()
 
-
-    def _toggle_expand(self, hid):
-        if hid in self.expanded_hids:
-            self.expanded_hids.discard(hid)
-        else:
-            self.expanded_hids.add(hid)
-            # Hasta seçili değilse ilk vakayı yükle
-            if self.aktif_hid != hid:
-                self._yukle(hid=hid)
-                return
-        self._lista_guncelle()
 
     def _hasta_menu(self, event, hid):
         menu = tk.Menu(self, tearoff=0)
@@ -5425,6 +5835,7 @@ class DentalApp(ctk.CTk):
                 self.aktif_vid = None
                 self.icerik.grid_remove()
                 self.kars.grid(row=0,column=0)
+                self._pv_goster("liste")
             self.expanded_hids.discard(hid)
             self._lista_guncelle()
 
@@ -5442,6 +5853,8 @@ class DentalApp(ctk.CTk):
                 nxt=next(iter(vakalar)); self._yukle(hid=hid,vid=nxt)
             else:
                 self.aktif_vid = None
+                self._vaka_liste_guncelle()
+                self._pv_goster("vakalar")
             self._lista_guncelle()
 
     def _vaka_yeniden_adlandir(self, hid, vid):
@@ -5518,7 +5931,7 @@ class DentalApp(ctk.CTk):
                           button_color=TH["accent"], button_hover_color=TH["accent_hover"],
                           command=_dil_secildi).pack(anchor="w", pady=(0, 10))
 
-        ctk.CTkFrame(t_umumi, height=1, fg_color="#3B5E8F").pack(fill="x", pady=(0, 10))
+        ctk.CTkFrame(t_umumi, height=1, fg_color=TH["border"]).pack(fill="x", pady=(0, 10))
 
         ctk.CTkLabel(t_umumi, text=t("RENTGEN QOVLUĞU"),
                      font=ctk.CTkFont(size=11, weight="bold"),
@@ -5561,7 +5974,7 @@ class DentalApp(ctk.CTk):
                       font=ctk.CTkFont(size=12, weight="bold"),
                       command=_kaydet).pack(anchor="e", pady=(4, 10))
 
-        ctk.CTkFrame(t_umumi, height=1, fg_color="#3B5E8F").pack(fill="x", pady=(2, 10))
+        ctk.CTkFrame(t_umumi, height=1, fg_color=TH["border"]).pack(fill="x", pady=(2, 10))
 
         ctk.CTkLabel(t_umumi, text=t("VR REJİMİ"),
                      font=ctk.CTkFont(size=11, weight="bold"),
@@ -5718,7 +6131,7 @@ class DentalApp(ctk.CTk):
                     threading.Thread(target=work, daemon=True).start()
 
                 def _logout():
-                    for k in ("sb_access_token", "sb_refresh_token", "sb_user_id"):
+                    for k in ("sb_access_token", "sb_refresh_token", "sb_user_id", "digipex_tesdiqli"):
                         AYARLAR.pop(k, None)
                     _CLOUD_SENT_HASH.clear()   # başqa hesaba keçilə bilər, köhnə hash-lər yanlış olar
                     ayar_kaydet(AYARLAR)
@@ -5739,14 +6152,14 @@ class DentalApp(ctk.CTk):
                               command=_pull_one)
                 pull_one_btn.pack(side="left", padx=(0, 6))
                 logout_btn = ctk.CTkButton(btn_row, text=t("Çıxış"), width=80, height=30,
-                              fg_color="transparent", border_width=1, border_color="#3B5E8F",
-                              text_color="#B9CDEB", command=_logout)
+                              fg_color="transparent", border_width=1, border_color=TH["border"],
+                              text_color=TH["txt_sub"], command=_logout)
                 logout_btn.pack(side="left")
                 cstatus.pack(anchor="w", padx=18, pady=(6, 12))
             else:
                 ctk.CTkLabel(cloud_frame,
-                             text=t("Hekim hesabı ilə giriş edin — eyni hesabla giriş edilən bütün\n"
-                                  "kompüterlər hasta verilərini avtomatik paylaşır."),
+                             text=t("digipexdental.com hesabınızla giriş edin — eyni hesabla giriş\n"
+                                  "edilən bütün kompüterlər hasta verilərini avtomatik paylaşır."),
                              justify="left", font=ctk.CTkFont(size=11),
                              text_color=TH["txt_sub"]).pack(anchor="w", padx=18, pady=(0, 8))
                 erow = ctk.CTkFrame(cloud_frame, fg_color="transparent")
@@ -5790,10 +6203,31 @@ class DentalApp(ctk.CTk):
                             res = sb_login(email, pw)
                             if not res.get("access_token"):
                                 raise RuntimeError(res.get("error_description") or res.get("msg") or "Bilinməyən xəta")
-                            AYARLAR["sb_access_token"]  = res["access_token"]
+                            tok = res["access_token"]
+                            uid = res.get("user", {}).get("id")
+                            prof = sb_profile(tok, uid)
+                            onaylandi = bool(prof) and (prof.get("is_admin") or
+                                             (prof.get("role") == "doctor" and prof.get("status") == "approved"))
+                            if not onaylandi:
+                                if not prof:
+                                    mesaj = "Bu hesab üçün profil tapılmadı — saytda qeydiyyatı tamamlayın."
+                                elif prof.get("role") != "doctor":
+                                    mesaj = "Bu proqram yalnız həkim hesabları üçündür."
+                                elif prof.get("status") == "pending":
+                                    mesaj = "Hesabınız yoxlanılır — təsdiqləndikdə istifadə edə biləcəksiniz."
+                                else:
+                                    qeyd = prof.get("admin_note") or ""
+                                    mesaj = "Hesabınız rədd edilib." + (f" Səbəb: {qeyd}" if qeyd else "")
+                                def bloke():
+                                    _set_busy(False)
+                                    _set_status(mesaj, "#C0392B")
+                                win.after(0, bloke)
+                                return
+                            AYARLAR["sb_access_token"]  = tok
                             AYARLAR["sb_refresh_token"] = res.get("refresh_token")
-                            AYARLAR["sb_user_id"]       = res.get("user", {}).get("id")
+                            AYARLAR["sb_user_id"]       = uid
                             AYARLAR["sb_email"]         = email
+                            AYARLAR["digipex_tesdiqli"] = True
                             ayar_kaydet(AYARLAR)
                             def ok():
                                 self._cloud_status_guncelle()
@@ -5804,48 +6238,13 @@ class DentalApp(ctk.CTk):
                             err = e
                             def fail():
                                 _set_busy(False)
-                                _set_status(f"✗ Giriş alınmadı: {_friendly_err(err)}", "#C0392B")
+                                _set_status(f"✗ Giriş alınmadı: {friendly_cloud_err(err)}", "#C0392B")
                             win.after(0, fail)
                     threading.Thread(target=work, daemon=True).start()
 
-                def _signup():
-                    if busy["on"]: return
-                    email, pw = email_var.get().strip(), pass_var.get()
-                    if not email or not pw:
-                        _set_status("E-poçt və şifrə daxil edin", "#C0392B"); return
-                    if len(pw) < 6:
-                        _set_status("Şifrə ən az 6 simvol olmalıdır", "#C0392B"); return
-                    _set_busy(True)
-                    _set_status("Hesab yaradılır…")
-                    def work():
-                        try:
-                            res = sb_signup(email, pw)
-                            if res.get("access_token"):
-                                AYARLAR["sb_access_token"]  = res["access_token"]
-                                AYARLAR["sb_refresh_token"] = res.get("refresh_token")
-                                AYARLAR["sb_user_id"]       = res.get("user", {}).get("id")
-                                AYARLAR["sb_email"]         = email
-                                ayar_kaydet(AYARLAR)
-                                def ok():
-                                    self._cloud_status_guncelle()
-                                    self._cloud_start_after_auth()
-                                    _cloud_section_build()
-                                win.after(0, ok)
-                            elif res.get("id"):
-                                def ok2():
-                                    _set_busy(False)
-                                    _set_status(
-                                        "✓ Hesab yaradıldı — e-poçtunuzu təsdiqləyib indi giriş edin", TH["ok"])
-                                win.after(0, ok2)
-                            else:
-                                raise RuntimeError(res.get("msg") or res.get("error_description") or str(res)[:200])
-                        except Exception as e:
-                            err = e
-                            def fail():
-                                _set_busy(False)
-                                _set_status(f"✗ Xəta: {_friendly_err(err)}", "#C0392B")
-                            win.after(0, fail)
-                    threading.Thread(target=work, daemon=True).start()
+                def _qeydiyyat_ac():
+                    import webbrowser
+                    webbrowser.open("https://digipexdental.com/qeydiyyat.html")
 
                 brow = ctk.CTkFrame(cloud_frame, fg_color="transparent")
                 brow.pack(anchor="w", padx=18, pady=(0, 4))
@@ -5853,9 +6252,9 @@ class DentalApp(ctk.CTk):
                               fg_color=TH["accent"], hover_color=TH["accent_hover"],
                               command=_login)
                 login_btn.pack(side="left", padx=(0, 6))
-                signup_btn = ctk.CTkButton(brow, text=t("Hesab Yarat"), width=110, height=30,
-                              fg_color="transparent", border_width=1, border_color="#3B5E8F",
-                              text_color="#B9CDEB", command=_signup)
+                signup_btn = ctk.CTkButton(brow, text=t("Qeydiyyat (digipexdental.com)"), width=190, height=30,
+                              fg_color="transparent", border_width=1, border_color=TH["border"],
+                              text_color=TH["txt_sub"], command=_qeydiyyat_ac)
                 signup_btn.pack(side="left")
                 cstatus.pack(anchor="w", padx=18, pady=(6, 12))
 
@@ -5941,7 +6340,7 @@ class DentalApp(ctk.CTk):
         api_key_entry.bind("<KP_Enter>", _api_key_kaydet)
         api_key_status.pack(anchor="w", pady=(0, 8))
 
-        ctk.CTkFrame(t_sesli, height=1, fg_color="#3B5E8F").pack(fill="x", pady=(2, 10))
+        ctk.CTkFrame(t_sesli, height=1, fg_color=TH["border"]).pack(fill="x", pady=(2, 10))
 
         # ── Ümumi AI Söhbəti (push-to-talk) ──
         ctk.CTkLabel(t_sesli, text=t("ÜMUMİ AI SÖHBƏTİ (PUSH-TO-TALK)"),
@@ -6016,7 +6415,7 @@ class DentalApp(ctk.CTk):
                           values=["az-AZ-BabekNeural", "az-AZ-BanuNeural"],
                           width=220, height=32, command=_ses_kaydet).pack(anchor="w", pady=(0, 10))
 
-        ctk.CTkFrame(t_sesli, height=1, fg_color="#3B5E8F").pack(fill="x", pady=(0, 10))
+        ctk.CTkFrame(t_sesli, height=1, fg_color=TH["border"]).pack(fill="x", pady=(0, 10))
         ctk.CTkLabel(t_sesli, text=t("NÜMUNƏ İFADƏLƏR"), font=ctk.CTkFont(size=11, weight="bold"),
                      text_color=TH["accent"]).pack(anchor="w", pady=(0, 2))
         ctk.CTkLabel(t_sesli,
@@ -7637,7 +8036,7 @@ class DentalApp(ctk.CTk):
         def work():
             import urllib.request, tempfile, subprocess
             try:
-                tmp_path = os.path.join(tempfile.gettempdir(), "BlueXDental_Setup_update.exe")
+                tmp_path = os.path.join(tempfile.gettempdir(), "Digipex_Setup_update.exe")
                 req = urllib.request.Request(url, headers={"User-Agent": "BlueXDental-Updater"})
                 with urllib.request.urlopen(req, timeout=30, context=ssl_baglam()) as resp, open(tmp_path, "wb") as f:
                     total = resp.length or 0
@@ -7675,7 +8074,7 @@ class DentalApp(ctk.CTk):
     def _sesli_status_configure(self, text, color=None):
         def ui():
             try:
-                self.sesli_status_lbl.configure(text=text, text_color=color or "#7A99C4")
+                self.sesli_status_lbl.configure(text=text, text_color=color or TH["txt_sub"])
             except Exception:
                 pass
         try:
@@ -8033,10 +8432,10 @@ class DentalApp(ctk.CTk):
             print(f"[Sesli] transkripsiya xetasi: {e}")
             return
         if not text:
-            self._sesli_status_configure(t("🎤 (səs eşidildi, söz tanınmadı)"), "#7A99C4")
+            self._sesli_status_configure(t("🎤 (səs eşidildi, söz tanınmadı)"), TH["txt_sub"])
             self.after(2000, lambda: self._sesli_status_configure(t("🎤 Dinləyir…"), "#0E9F6E"))
             return
-        self._sesli_status_configure(f"🎤 Eşidildi: “{text[:50]}”", "#7A99C4")
+        self._sesli_status_configure(f"🎤 Eşidildi: “{text[:50]}”", TH["txt_sub"])
         son = _oyadici_soz_tap(text, oyadici)
         if son is None:
             self.after(2500, lambda: self._sesli_status_configure(t("🎤 Dinləyir…"), "#0E9F6E"))

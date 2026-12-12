@@ -1,5 +1,5 @@
 ; Digipex — Inno Setup kurulum betiği
-; Derleme: ISCC.exe dental_setup.iss  (çıktı: installer\BlueXDental_Setup.exe)
+; Derleme: ISCC.exe dental_setup.iss  (çıktı: installer\Digipex_Setup.exe)
 
 #define AppName "Digipex"
 #define AppVersion "1.4.0"
@@ -16,7 +16,7 @@ DefaultGroupName={#AppName}
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 OutputDir=.
-OutputBaseFilename=BlueXDental_Setup
+OutputBaseFilename=Digipex_Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
