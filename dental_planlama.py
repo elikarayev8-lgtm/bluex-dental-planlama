@@ -920,49 +920,12 @@ def friendly_cloud_err(e):
         return f"Serverə qoşulmaq mümkün olmadı ({sebeb}). İnternet bağlantınızı yoxlayın."
     return s
 
-# ── OTOMATİK GÜNCELLEME KONTROLÜ ──────────────────────────────────────────────
-# GitHub Releases API-dən ("latest" release) sürüm oxunur — Supabase baza
-# kvotası dolub READ-ONLY rejimə düşdüyü üçün (bax [[dental-supabase-quota-full]])
-# bu mexanizm GitHub-a köçürülüb: hər yeni versiya GitHub Release olaraq
-# yükləndikdə (bax [[reference-bluex-github]] release axını) bu funksiya onu
-# avtomatik tapır, Supabase-dən asılılıq yoxdur.
-APP_VERSION = "1.6.0"
-GITHUB_REPO = "elikarayev8-lgtm/bluex-dental-planlama"
-
-def _ver_tuple(s):
-    parcalar = []
-    for p in str(s).split("."):
-        try: parcalar.append(int(p))
-        except ValueError: parcalar.append(0)
-    return tuple(parcalar)
-
-def check_for_update():
-    """GitHub-dakı ən son release-i sorğulayır. Mövcud versiyadan yenidirsə
-    məlumat dict'i (surum/indirme_url/notlar) qaytarır, deyilsə ya da
-    sorğu uğursuz olarsa None qaytarır (səssizcə)."""
-    import urllib.request, urllib.error
-    url = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-    req = urllib.request.Request(url, headers={
-        "Accept": "application/vnd.github+json",
-        "User-Agent": "BlueXDental",
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=15, context=ssl_baglam()) as resp:
-            rel = json.loads(resp.read())
-    except Exception:
-        return None
-    surum = str(rel.get("tag_name", "")).lstrip("vV")
-    if not surum or _ver_tuple(surum) <= _ver_tuple(APP_VERSION):
-        return None
-    asset = next((a for a in rel.get("assets", [])
-                  if a.get("name", "").lower() == "digipex_setup.exe"), None)
-    if not asset:
-        return None
-    return {
-        "surum": surum,
-        "indirme_url": asset["browser_download_url"],
-        "notlar": rel.get("body") or "",
-    }
+# ── VERSİYA ──────────────────────────────────────────────────────────────────
+# Avtomatik GitHub-release-yoxlama mexanizmi silindi (2026-12-13, istifadəçi
+# qərarı — bax [[feedback-updates-via-site-only]]): yenilənmələr artıq yalnız
+# digipexdental.com-dan əl ilə endirilir, proqram daxilində heç bir şəbəkə
+# sorğusu aparılmır.
+APP_VERSION = "1.6.1"
 
 def yeni_id(prefix):
     """Zaman damğası + qısa təsadüfi son əlavə — fərqli kompüterlərdə/hekimlərdə
@@ -3285,9 +3248,6 @@ class DentalApp(ctk.CTk):
         if cloud_configured() and AYARLAR.get("sb_access_token"):
             self._cloud_tick_started = True
             self.after(3000, self._cloud_auto_sync_tick)
-
-        # ── Otomatik güncelleme kontrolü (sessiz — açılıştan birkaç saniye sonra) ──
-        self.after(4000, lambda: self._guncelleme_kontrol_et(sessiz=True))
 
         # ── Səsli asistent (aktiv olarsa, açılışdan 2sn sonra arxa planda başlayır) ──
         self._sesli_stop_event = threading.Event()
@@ -6588,9 +6548,9 @@ class DentalApp(ctk.CTk):
         ctk.CTkLabel(t_haqqinda, text=f"Sürüm: v{APP_VERSION}",
                      font=ctk.CTkFont(size=13, weight="bold"), text_color=TH["txt"]
                      ).pack(pady=(30, 10))
-        ctk.CTkButton(t_haqqinda, text=t("🔄 Güncellemeleri Kontrol Et"), width=200, height=32,
+        ctk.CTkButton(t_haqqinda, text=t("🔄 Yenilənmələri Yoxla (digipexdental.com)"), width=260, height=32,
                       fg_color=TH["accent"], hover_color=TH["accent_hover"],
-                      command=lambda: self._guncelleme_kontrol_et(sessiz=False)
+                      command=self._guncelleme_sayt_ac
                       ).pack()
 
     # ── Randevu Təqvimi ──────────────────────────────────────────────────
@@ -8118,109 +8078,12 @@ class DentalApp(ctk.CTk):
                 "py C:/BlueX/vr_save_layout.py"
             )
 
-    def _guncelleme_kontrol_et(self, sessiz=True):
-        """Buluddaki en son sürümü kontrol eder. `sessiz=False` (Ayarlar'daki
-        manuel buton) ise güncel/hata durumunda da kullanıcıya bilgi verir;
-        sessiz (açılıştaki otomatik kontrol) yalnız yeni sürüm varsa konuşur."""
-        def work():
-            try:
-                info = check_for_update()
-                err = None
-            except Exception as e:
-                info, err = None, e
-            def ui():
-                if info:
-                    self._guncelleme_dialog(info)
-                elif not sessiz:
-                    import tkinter.messagebox as mb
-                    if err:
-                        mb.showinfo(t("Güncelleme Kontrolü"),
-                                     f"Güncelleme kontrol edilemedi:\n{err}")
-                    else:
-                        mb.showinfo(t("Güncelleme Kontrolü"),
-                                     f"En güncel sürümü kullanıyorsunuz (v{APP_VERSION}).")
-            self.after(0, ui)
-        threading.Thread(target=work, daemon=True).start()
-
-    def _guncelleme_dialog(self, info):
-        yeni_surum = info.get("surum", "?")
-        url = info.get("indirme_url", "")
-        notlar = info.get("notlar") or ""
-        dlg = ctk.CTkToplevel(self)
-        dlg.title(t("Yeni Sürüm Var"))
-        dlg.geometry("440x300")
-        dlg.resizable(False, False)
-        dlg.attributes("-topmost", True)
-        dlg.grab_set()
-        ctk.CTkLabel(dlg, text=t("🚀  Yeni Sürüm Mevcut"),
-                     font=ctk.CTkFont(size=15, weight="bold"),
-                     text_color=TH["accent"]).pack(pady=(18, 4))
-        ctk.CTkLabel(dlg, text=f"Mevcut sürüm: v{APP_VERSION}   →   Yeni sürüm: v{yeni_surum}",
-                     font=ctk.CTkFont(size=12), text_color=TH["txt"]).pack()
-        if notlar:
-            ctk.CTkLabel(dlg, text=notlar, font=ctk.CTkFont(size=11), text_color="#666",
-                         justify="left", wraplength=380).pack(pady=(10, 0), padx=20)
-        durum = ctk.CTkLabel(dlg, text="", font=ctk.CTkFont(size=11), text_color=TH["accent"])
-        durum.pack(pady=(10, 4))
-        btn_row = ctk.CTkFrame(dlg, fg_color="transparent")
-        btn_row.pack(pady=10)
-
-        def _sonra():
-            dlg.destroy()
-
-        def _indir():
-            if not url:
-                durum.configure(text="İndirme adresi tanımlı değil.", text_color="#C0392B")
-                return
-            indir_btn.configure(state="disabled")
-            sonra_btn.configure(state="disabled")
-            self._guncelleme_indir_kur(url, durum, dlg)
-
-        indir_btn = ctk.CTkButton(btn_row, text=t("⬇  İndir ve Kur"), width=170, height=36,
-                                   fg_color="#1565C0", hover_color="#0D47A1",
-                                   font=ctk.CTkFont(weight="bold"), command=_indir)
-        indir_btn.pack(side="left", padx=8)
-        sonra_btn = ctk.CTkButton(btn_row, text=t("Daha Sonra"), width=140, height=36,
-                                   fg_color="#888", hover_color="#555", command=_sonra)
-        sonra_btn.pack(side="left", padx=8)
-
-    def _guncelleme_indir_kur(self, url, durum_lbl, dlg):
-        def work():
-            import urllib.request, tempfile, subprocess
-            try:
-                tmp_path = os.path.join(tempfile.gettempdir(), "Digipex_Setup_update.exe")
-                req = urllib.request.Request(url, headers={"User-Agent": "BlueXDental-Updater"})
-                with urllib.request.urlopen(req, timeout=30, context=ssl_baglam()) as resp, open(tmp_path, "wb") as f:
-                    total = resp.length or 0
-                    okunan = 0
-                    while True:
-                        chunk = resp.read(256 * 1024)
-                        if not chunk: break
-                        f.write(chunk)
-                        okunan += len(chunk)
-                        if total:
-                            yuzde = int(okunan * 100 / total)
-                            self.after(0, lambda y=yuzde: durum_lbl.configure(
-                                text=f"İndiriliyor… %{y}", text_color=TH["accent"]))
-                def basar():
-                    durum_lbl.configure(text="İndirildi, kurulum başlatılıyor…", text_color="#0E9F6E")
-                    self.after(400, lambda: self._guncelleme_kur_baslat(tmp_path))
-                self.after(0, basar)
-            except Exception as e:
-                err = e
-                self.after(0, lambda: durum_lbl.configure(
-                    text=f"İndirme başarısız: {err}", text_color="#C0392B"))
-        threading.Thread(target=work, daemon=True).start()
-
-    def _guncelleme_kur_baslat(self, setup_path):
-        """İndirilen kurulum dosyasını başlatıp mevcut programı kapatır — Inno
-        Setup, [Run] bölümündeki ayarla kurulum bitince yeni sürümü otomatik açar."""
-        import subprocess
-        try:
-            subprocess.Popen([setup_path], close_fds=True)
-        except Exception:
-            pass
-        self.after(300, self._on_close)
+    def _guncelleme_sayt_ac(self):
+        """Yenilənmələr artıq GitHub release API-dən avtomatik yoxlanmır
+        (istifadəçi qərarı, 2026-12-13 — bax [[feedback-updates-via-site-only]]):
+        quraşdırıcı yalnız digipexdental.com-dan əl ilə endirilir."""
+        import webbrowser
+        webbrowser.open("https://digipexdental.com/#pricing")
 
     # ── SƏSLİ ASİSTENT ──────────────────────────────────────────────────────
     def _sesli_status_configure(self, text, color=None):

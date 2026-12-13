@@ -2,7 +2,7 @@
 ; Derleme: ISCC.exe dental_setup.iss  (çıktı: installer\Digipex_Setup.exe)
 
 #define AppName "Digipex"
-#define AppVersion "1.6.0"
+#define AppVersion "1.6.1"
 #define AppExe "dental_planlama.exe"
 
 [Setup]
